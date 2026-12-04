@@ -677,8 +677,9 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
             v = used.get(d["name"])
             is_changed = d["name"] in used and v != d["default"]
             applies = d["engines"] in ("both", engine)
+            dimmed = "" if applies else ' style="opacity:.55"'  # no backslash in f-strings: Python 3.11
             set_rows.append(
-                f'<tr class="set-row{" set-changed" if is_changed else ""}"{"" if applies else " style=\"opacity:.55\""}>'
+                f'<tr class="set-row{" set-changed" if is_changed else ""}"{dimmed}>'
                 f'<td><span class="set-flag">{esc(d["flag"])}</span></td>'
                 f'<td class="set-val">{esc(DASH if d["name"] not in used else fmt_setting(v))}'
                 + (f' <span class="set-default panel-sub">(default {esc(fmt_setting(d["default"]))})</span>' if is_changed else "")
