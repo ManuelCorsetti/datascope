@@ -207,12 +207,22 @@ class _Report:
         source = str(m.get("source_name", ""))
         csp = ("default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; "
                "base-uri 'none'; form-action 'none'")
+        body = self.body()
         return "".join([
             '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n',
             f'<meta http-equiv="Content-Security-Policy" content="{csp}">\n',
             '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n',
             f"<title>Data Profile {DASH} {esc(source)}</title>\n",
-            "<style>\n", _font_faces(), "\n", _CSS, self.static_css(), "</style>\n</head>\n<body>\n",
+            # only the font chunks for the characters this page shows
+            "<style>\n", _font_faces(html.unescape(body) + source), "\n", _CSS, self.static_css(), "</style>\n</head>\n",
+            body, "</html>\n",
+        ])
+
+    def body(self) -> str:
+        m = self.meta
+        source = str(m.get("source_name", ""))
+        return "".join([
+            "<body>\n",
             '<header class="topbar"><div class="topbar-inner">',
             '<div class="brand"><span class="material-symbols-outlined brand-mark icon">dataset</span>'
             '<span class="brand-text">DATA PROFILE</span></div>',
@@ -237,7 +247,7 @@ class _Report:
             " Values from columns that look like personal or sensitive data are masked wherever the report lists them. "
             "Type and quality-rule suggestions are heuristic &mdash; verify before enforcing."
             '<br>Static report: HTML and CSS only, no JavaScript.</footer>\n',
-            "</body>\n</html>\n",
+            "</body>\n",
         ])
 
     # ---------------------------------------------------------- CSS

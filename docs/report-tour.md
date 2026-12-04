@@ -237,6 +237,7 @@ Then two **copyable commands**: one that **extends** the run with every suggeste
 - 🔎 **Hover** over heatmap cells, chart bars and dependency rows for exact numbers.
 - 📤 **Sharing?** The report is one file. Check the [personal data panel](#-personal--sensitive-data) first.
 - 🌐 **Offline?** Works the same: fonts and icons are built into the file, and it makes no network requests.
+- 📦 **File size?** The fonts add about 52 KB to a report whose data is plain ASCII. Accented letters add the fonts' Latin-1 piece (about 30 KB more), and Polish, Czech, Turkish and similar letters the Latin Extended piece (about 38 KB more): a report only embeds the pieces its text uses. The rest of the size is the profile itself, which grows with the number of columns.
 - 🧩 **Blank page?** The report is drawn by JavaScript built into the file. Email, SharePoint and Teams previews don't run it and show a note saying so: save the file and open it in a browser. There's nothing to install or allow. Or write a [static report](#-the-static-report-no-javascript), which needs no JavaScript.
 
 ---

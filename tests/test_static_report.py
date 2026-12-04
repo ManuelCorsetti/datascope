@@ -89,7 +89,7 @@ def test_static_report_has_no_javascript_and_csp_forbids_it(tmp_path):
     csp = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', page).group(1)
     assert "default-src 'none'" in csp and "script-src" not in csp  # no script source at all
     assert "http://" not in page and "https://" not in page
-    assert page.count("url(data:font/woff2;base64,") == 5
+    assert page.count("url(data:font/woff2;base64,") == 3  # ASCII data: core text chunks + icons
 
 
 def test_static_report_shows_every_section_and_column(tmp_path):
@@ -196,7 +196,7 @@ def test_report_is_fully_self_contained_and_works_offline(tmp_path, static):
     """Nothing is fetched when the report is opened: fonts and icons are
     inlined as data: URIs, and there is nothing else to load or call."""
     df = _rich_frame()
-    df["city"] = ["Łódź", "Plzeň", "İzmir"] * 100  # needs the latin-ext font files too
+    df["city"] = ["Łódź", "Plzeň", "İzmir"] * 100  # needs every text-font chunk (ó is Latin-1)
     out = tmp_path / "r.html"
     render_html(DataProfiler().profile(df), str(out), static=static)
     page = out.read_text(encoding="utf-8")
@@ -207,7 +207,7 @@ def test_report_is_fully_self_contained_and_works_offline(tmp_path, static):
     assert all(v.startswith("#") for a, v in doc.attrs if a == "href")
     # every CSS url() is inline data, and there is no @import
     urls = re.findall(r"url\(([^)]*)\)", page)
-    assert len(urls) == 5 and all(u.startswith("data:font/woff2;base64,") for u in urls)
+    assert len(urls) == 7 and all(u.startswith("data:font/woff2;base64,") for u in urls)
     assert "@import" not in page
     # ...and the browser is told to refuse any request, should one slip in
     csp = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', page).group(1)
@@ -217,3 +217,48 @@ def test_report_is_fully_self_contained_and_works_offline(tmp_path, static):
     assert not {"connect-src", "frame-src", "media-src", "object-src"} & set(directives)
     if static:
         assert "fetch(" not in page and "XMLHttpRequest" not in page and "script-src" not in directives
+
+
+# ------------------------------------------------------------------ font size
+from datascope.html_report import _font_faces, _font_rules  # noqa: E402
+
+
+def _font_bytes(page):
+    return sum(len(u) for u in re.findall(r"url\(data:font/woff2;base64,[^)]*\)", page))
+
+
+@pytest.mark.parametrize("static", [True, False])
+@pytest.mark.parametrize("values, faces", [
+    (["plain", "ascii"], 3),          # core Roboto + core Roboto Mono + icons
+    (["José", "Zoë"], 5),             # + the Latin-1 chunks
+    (["Łódź", "Plzeň"], 7),           # + Latin Extended (ó is Latin-1, the rest Latin Extended)
+])
+def test_reports_embed_only_the_font_chunks_their_text_needs(tmp_path, static, values, faces):
+    out = tmp_path / "r.html"
+    render_html(DataProfiler().profile(pd.DataFrame({"city": values * 10})), str(out), static=static)
+    page = out.read_text(encoding="utf-8")
+    assert page.count("url(data:font/woff2;base64,") == faces
+    assert "Licence texts are in this directory" in page  # the font licence notice always comes along
+
+
+@pytest.mark.parametrize("static", [True, False])
+def test_fonts_stay_small(tmp_path, static):
+    """Every report carries its fonts: about 52 KB for ASCII data (it was
+    218 KB before the fonts were trimmed and split into chunks)."""
+    out = tmp_path / "r.html"
+    render_html(DataProfiler().profile(_rich_frame()), str(out), static=static)
+    assert _font_bytes(out.read_text(encoding="utf-8")) < 60_000
+
+
+def test_font_chunks_are_disjoint_and_cover_the_report_text():
+    _, rules = _font_rules()
+    text_rules = [r for _, r in rules if r is not None]
+    assert len(text_rules) == 6  # (core, latin, latin-ext) x (Roboto, Roboto Mono)
+    for family in ("'Roboto';", "'Roboto Mono';"):
+        ranges = [r for block, r in rules if family in block and r is not None]
+        covered = [set(c for lo, hi in r for c in range(lo, hi + 1)) for r in ranges]
+        assert all(not (a & b) for i, a in enumerate(covered) for b in covered[i + 1:])
+        assert all(c >= 0x20 for cs in covered for c in cs)  # no control characters
+    # what the templates write needs only the core chunks (plus the icons)
+    template_only = _font_faces(_TEMPLATE)
+    assert template_only.count("@font-face") == 3
