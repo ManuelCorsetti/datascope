@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-excel = ["openpyxl>=3.0"]
+excel = ["openpyxl>=3.1.5"]
 bigquery = ["google-cloud-bigquery>=3.0"]
 # sqlglot + duckdb let the test suite execute the generated BigQuery SQL
 # locally (see tests/duckdb_bigquery.py); pytz is needed by duckdb to
