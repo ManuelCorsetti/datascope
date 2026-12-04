@@ -252,7 +252,8 @@ def build_reference_sql(child_from: str, child_col: str, parent_from: str, paren
     cv = f"CAST({c} AS STRING)" if as_text else c
     pv = f"CAST({p} AS STRING)" if as_text else p
     return (
-        "SELECT\n"
+        # Both columns quoted by quote_identifier above.
+        "SELECT\n"  # nosec B608
         "  CAST(child.v AS STRING) AS value,\n"
         "  COUNT(*) AS n,\n"
         "  SUM(COUNT(*)) OVER () AS orphans,\n"
@@ -337,7 +338,8 @@ def sample_query(table: str, percent: float = DEFAULT_SAMPLE_PERCENT,
         raise ValueError(f"sample percent must be > 0 and <= 100, got {percent!r}")
     if max_rows < 1:
         raise ValueError(f"sample max rows must be >= 1, got {max_rows!r}")
-    return (f"SELECT * FROM {_table_from_clause(table)} TABLESAMPLE SYSTEM ({percent:g} PERCENT) "
+    # Table quoted by _table_from_clause; percent and rows are numbers.
+    return (f"SELECT * FROM {_table_from_clause(table)} TABLESAMPLE SYSTEM ({percent:g} PERCENT) "  # nosec B608
             f"LIMIT {int(max_rows)}")
 
 
@@ -488,7 +490,8 @@ class BigQueryProfiler:
             return from_clause, list(tbl.schema), getattr(tbl, "num_bytes", None), ref
 
         from_clause = _query_from_clause(query)
-        probe = f"SELECT * FROM {from_clause} AS _datascope_src LIMIT 0"
+        # The user's own query, wrapped as a subquery by _query_from_clause.
+        probe = f"SELECT * FROM {from_clause} AS _datascope_src LIMIT 0"  # nosec B608
         job = self._run(probe, dry_run=True)  # dry run: free, returns the schema
         schema = getattr(job, "schema", None)
         if not schema:
@@ -880,8 +883,9 @@ class BigQueryProfiler:
         }, BIGQUERY, _version())
         return result
 
-    def to_html(self, profile_dict: Dict[str, Any], output_path: str) -> str:
-        render_html(profile_dict, output_path)
+    def to_html(self, profile_dict: Dict[str, Any], output_path: str, static: bool = False) -> str:
+        """Write the report; static=True for one with no JavaScript (HTML and CSS only)."""
+        render_html(profile_dict, output_path, static=static)
         return output_path
 
     def _sample_projection(self, table: str, percent: float, max_rows: int, sample_rows: int,
@@ -1107,6 +1111,7 @@ def profile_bigquery(
     references: Optional[Dict[str, str]] = None,
     sample_percent: Optional[float] = None,
     sample_max_rows: int = DEFAULT_SAMPLE_MAX_ROWS,
+    static: bool = False,
     **kwargs,
 ) -> Dict[str, Any]:
     """One-liner: profile a BigQuery `table` ("project.dataset.table") or
@@ -1116,7 +1121,8 @@ def profile_bigquery(
     `references` declares referential-integrity checks, e.g.
     {"customer_id": "my-project.sales.customers.id"} or, within the same
     table, {"manager_id": "employee_id"}.
-    Writes the HTML report to `output_html` (pass None to skip it) and
+    Writes the HTML report to `output_html` (pass None to skip it;
+    `static=True` writes it with no JavaScript, as HTML and CSS only) and
     returns the profile dict — same shape as `datascope.profile()`. The
     SQL that ran is in `result["meta"]["sql"]`.
 
@@ -1128,7 +1134,7 @@ def profile_bigquery(
                               references=references, sample_percent=sample_percent,
                               sample_max_rows=sample_max_rows)
     if output_html:
-        profiler.to_html(result, output_html)
+        profiler.to_html(result, output_html, static=static)
         if open_browser:
             import webbrowser
             webbrowser.open(f"file://{os.path.abspath(output_html)}")

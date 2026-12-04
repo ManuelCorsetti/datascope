@@ -312,7 +312,8 @@ class DataProfiler:
                 try:
                     if df[c1].equals(df[c2]):
                         duplicates.append([str(c1), str(c2)])
-                except Exception:
+                # Columns that cannot be compared are simply not duplicates.
+                except Exception:  # nosec B110
                     pass
         return duplicates
 
@@ -372,8 +373,9 @@ class DataProfiler:
         return alerts
 
     # ------------------------------------------------------------- render
-    def to_html(self, profile_dict: Dict[str, Any], output_path: str) -> str:
-        render_html(profile_dict, output_path)
+    def to_html(self, profile_dict: Dict[str, Any], output_path: str, static: bool = False) -> str:
+        """Write the report; static=True for one with no JavaScript (HTML and CSS only)."""
+        render_html(profile_dict, output_path, static=static)
         return output_path
 
 
@@ -383,16 +385,20 @@ def profile(
     source_name: Optional[str] = None,
     open_browser: bool = False,
     references: Optional[Dict[str, Reference]] = None,
+    static: bool = False,
     **kwargs,
 ) -> Dict[str, Any]:
     """One-liner: profile `data` (a DataFrame or a csv/parquet/xlsx/json
     path) and write an interactive HTML report to `output_html`. Returns
     the underlying profile dict too, in case you want it directly
     (e.g. to feed a CI data-quality gate). `references` declares
-    referential-integrity checks — see `DataProfiler.profile`."""
+    referential-integrity checks — see `DataProfiler.profile`.
+    `static=True` writes the report with no JavaScript, as HTML and CSS
+    only, for places that don't run scripts (email or SharePoint
+    previews, wikis with a strict Content-Security-Policy)."""
     profiler = DataProfiler(**kwargs)
     result = profiler.profile(data, source_name=source_name, references=references)
-    profiler.to_html(result, output_html)
+    profiler.to_html(result, output_html, static=static)
     if open_browser:
         import webbrowser
         webbrowser.open(f"file://{os.path.abspath(output_html)}")

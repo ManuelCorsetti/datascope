@@ -32,6 +32,7 @@ profile(
     source_name=None,                       # name shown in the report (default: the path, or "dataset")
     open_browser=False,                     # open the report when done
     references=None,                        # referential-integrity checks, see below
+    static=False,                           # True: a report with no JavaScript (HTML and CSS only)
     **settings,                             # any Settings field, e.g. max_correlation_cols=60
 ) -> dict
 ```
@@ -111,6 +112,7 @@ profile_bigquery(
     references=None,                # {"customer_id": "proj.sales.customers.id", "manager_id": "employee_id"}
     sample_percent=None,            # e.g. 1: profile a TABLESAMPLE of the table instead
     sample_max_rows=1_000_000,
+    static=False,                   # True: a report with no JavaScript (HTML and CSS only)
     **kwargs,                       # BigQueryProfiler arguments and any Settings field
 ) -> dict
 ```
@@ -146,7 +148,7 @@ BigQueryProfiler(
 | `.profile(table=None, query=None, columns=None, source_name=None, references=None, sample_percent=None, sample_max_rows=1_000_000)` | the profile dict | ✅ |
 | `.estimate(table=None, query=None, columns=None, price_per_tib_usd=6.25, references=None)` | a cost estimate, per section | ❌ dry runs only (free) |
 | `.build_sql(table=None, query=None, columns=None, references=None)` | the SQL strings that would run | ❌ reads the schema only |
-| `.to_html(result, path)` | the path written | ❌ |
+| `.to_html(result, path, static=False)` | the path written | ❌ |
 
 ```python
 import sys

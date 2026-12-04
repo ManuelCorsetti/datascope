@@ -125,7 +125,8 @@ def test_fonts_are_bundled_and_inlined(tmp_path):
     _, html = _hostile_report(tmp_path)
     for family in ("Roboto", "Roboto Mono", "Material Symbols Outlined"):
         assert f"font-family: '{family}'" in html
-    assert html.count("url(data:font/woff2;base64,") == 5
+    # ASCII data: the core Roboto and Roboto Mono chunks and the icons, nothing more
+    assert html.count("url(data:font/woff2;base64,") == 3
     assert "<noscript>" in html and "Open this report in a web browser" in html
 
 

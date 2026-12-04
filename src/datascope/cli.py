@@ -57,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     out.add_argument("-o", "--output", default="data_profile_report.html",
                      help="Output HTML path (default: data_profile_report.html)")
     out.add_argument("--name", default=None, help="Source name shown in the report (default: the file or table name)")
+    out.add_argument("--static", action="store_true",
+                     help="Write the report with no JavaScript, as HTML and CSS only: for email or SharePoint "
+                          "previews and pages whose security policy blocks scripts. Same content; column "
+                          "details open as links, filters and sorting are CSS, and there is no search box "
+                          "(use the browser's find)")
     out.add_argument("--open", action="store_true", help="Open the report in your browser when done")
     out.add_argument("--quiet", action="store_true", help="Don't print progress or the run summary")
 
@@ -218,7 +223,7 @@ def _main(argv: Optional[List[str]] = None) -> None:
         if args.print_sql:
             print(";\n\n".join(sqls))
             return
-        profiler.to_html(result, args.output)
+        profiler.to_html(result, args.output, static=args.static)
         if args.open:
             import webbrowser
             webbrowser.open(f"file://{os.path.abspath(args.output)}")
@@ -241,7 +246,7 @@ def _main(argv: Optional[List[str]] = None) -> None:
             _progress(f"Loading and profiling {args.input} ...")
         try:
             result = profile(args.input, output_html=args.output, source_name=args.name, open_browser=args.open,
-                             references=resolved, settings=settings)
+                             references=resolved, settings=settings, static=args.static)
         except ValueError as exc:
             if "references" not in str(exc):
                 raise
