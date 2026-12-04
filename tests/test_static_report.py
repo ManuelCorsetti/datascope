@@ -189,3 +189,31 @@ def test_every_icon_the_static_report_uses_is_in_the_bundled_subset(tmp_path):
     used |= set(re.findall(r'class="material-symbols-outlined[^"]*"[^>]*>([a-z0-9_]+)</span>', page))
     assert {"tag", "exposure_neg_1", "arrow_back"} <= used  # the patterns above do find them
     assert used - available == set()
+
+
+@pytest.mark.parametrize("static", [True, False])
+def test_report_is_fully_self_contained_and_works_offline(tmp_path, static):
+    """Nothing is fetched when the report is opened: fonts and icons are
+    inlined as data: URIs, and there is nothing else to load or call."""
+    df = _rich_frame()
+    df["city"] = ["Łódź", "Plzeň", "İzmir"] * 100  # needs the latin-ext font files too
+    out = tmp_path / "r.html"
+    render_html(DataProfiler().profile(df), str(out), static=static)
+    page = out.read_text(encoding="utf-8")
+    doc = _Doc(page)
+    # no external resource of any kind: links stay on the page, nothing has a src
+    assert not {"link", "img", "iframe", "object", "embed", "video", "audio", "source"} & set(doc.tags)
+    assert not [a for a, _ in doc.attrs if a in ("src", "srcset", "data", "poster", "background")]
+    assert all(v.startswith("#") for a, v in doc.attrs if a == "href")
+    # every CSS url() is inline data, and there is no @import
+    urls = re.findall(r"url\(([^)]*)\)", page)
+    assert len(urls) == 5 and all(u.startswith("data:font/woff2;base64,") for u in urls)
+    assert "@import" not in page
+    # ...and the browser is told to refuse any request, should one slip in
+    csp = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', page).group(1)
+    directives = dict(d.strip().split(" ", 1) for d in csp.split(";"))
+    assert directives["default-src"] == "'none'"
+    assert directives["font-src"] == "data:" and directives["img-src"] == "data:"
+    assert not {"connect-src", "frame-src", "media-src", "object-src"} & set(directives)
+    if static:
+        assert "fetch(" not in page and "XMLHttpRequest" not in page and "script-src" not in directives

@@ -245,7 +245,7 @@ Then two **copyable commands**: one that **extends** the run with every suggeste
 
 `datascope data.csv --static` (or `static=True` in Python) writes the same report as **HTML and CSS only**: no `<script>` at all, and a Content-Security-Policy that forbids any. Use it where scripts don't run or aren't allowed: email and SharePoint / Teams previews, wikis and intranets with a strict security policy, archives that strip scripts, or readers who'd rather not open a file that runs code.
 
-It has every section, number and masked value of the interactive report. What JavaScript did is done differently:
+It has every section, number and masked value of the interactive report. Like the interactive report it is fully self-contained and **works without internet**: the fonts and icons are embedded in the file, it loads nothing and calls no API when opened (BigQuery is only queried while the report is being made), and its security policy blocks any request. What JavaScript did is done differently:
 
 | Interactive report | Static report |
 |---|---|
