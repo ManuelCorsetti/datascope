@@ -5,7 +5,7 @@
 ### Profile any dataset into one beautiful, self-contained HTML report
 
 **A pandas DataFrame, a file, or a BigQuery table in → an interactive data-quality dashboard out.**
-<br>No server, no JavaScript framework, no build step: just one `.html` file you can open, email or host.
+<br>No server, no JavaScript framework, no build step: just one `.html` file you can open, email or host (add `--static` for one with no JavaScript at all).
 
 [![CI](https://github.com/ManuelCorsetti/datascope/actions/workflows/ci.yml/badge.svg)](https://github.com/ManuelCorsetti/datascope/actions/workflows/ci.yml)
 ![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)

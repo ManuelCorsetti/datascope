@@ -67,7 +67,13 @@ def _font_faces() -> str:
     return re.sub(r"url\(([\w.-]+\.woff2)\)", inline, css)
 
 
-def render_html(profile: dict, output_path: str) -> None:
+def render_html(profile: dict, output_path: str, static: bool = False) -> None:
+    """Write the report. static=True writes it with no JavaScript, as HTML
+    and CSS only (see static_report.py); the default is the interactive one."""
+    if static:
+        from .static_report import render_static_html
+        render_static_html(profile, output_path)
+        return
     sanitized = _sanitize(profile)
     # The profile goes in last: replacing a placeholder after it would also
     # hit any data value that happens to contain the placeholder's text.
@@ -93,16 +99,9 @@ def _settings_doc() -> list:
              "group": titles[m["group"]], "engines": m["engines"]} for f, m in iter_fields()]
 
 
-_TEMPLATE = r'''<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '__SCRIPT_HASH__'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Data Profile</title>
-<style>
-__FONT_FACES__
-:root {
+# Shared by the interactive template below and the static (no-JavaScript)
+# report in static_report.py, so the two look the same.
+_CSS = r''':root {
   --bg: #f8f9fa;
   --surface: #ffffff;
   --surface-2: #f1f3f4;
@@ -435,7 +434,18 @@ details.settings summary { cursor: pointer; font-family: var(--font-mono); font-
 .copy-btn { display: inline-flex; align-items: center; gap: 4px; }
 .panel-title .icon, .ruler-heading .icon { color: var(--text-faint); }
 .dbt-heading-row { display: flex; align-items: center; justify-content: space-between; }
-</style>
+'''
+
+_TEMPLATE = r'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '__SCRIPT_HASH__'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Profile</title>
+<style>
+__FONT_FACES__
+''' + _CSS + r'''</style>
 </head>
 <body>
 <noscript>

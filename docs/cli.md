@@ -23,7 +23,7 @@
 
 ```text
 datascope [INPUT | --bq-table T | --bq-query SQL | --bq-query-file PATH]
-          [-o OUTPUT] [--name NAME] [--open] [--quiet]
+          [-o OUTPUT] [--name NAME] [--static] [--open] [--quiet]
           [BigQuery options] [--reference CHILD=PARENT ...] [settings flags]
 ```
 
@@ -50,6 +50,7 @@ Give **exactly one** of:
 |---|---|---|
 | `-o`, `--output PATH` | `data_profile_report.html` | Where to write the report |
 | `--name NAME` | the file or table name | The source name shown at the top of the report |
+| `--static` | off | Write the report with **no JavaScript**, as HTML and CSS only ([what changes](report-tour.md#-the-static-report-no-javascript)) |
 | `--open` | off | Open the report in your browser when done |
 | `--quiet` | off | Don't print progress or the [run summary](settings.md#-the-run-summary) |
 

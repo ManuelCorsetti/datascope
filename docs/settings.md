@@ -186,7 +186,7 @@ Defaults are in the second column. *Engines* says which engine uses the setting.
 | `--max-columns-per-query` / `max_columns_per_query` | `100` | BigQuery | Split wide tables into profiling queries of at most this many columns. |
 <!-- settings-table:end -->
 
-**Not settings, but command-line options**: the source (`--bq-table`, …), output (`-o`, `--name`, `--open`, `--quiet`), BigQuery connection (`--bq-project`, `--bq-location`, `--max-bytes-billed`), sampling (`--sample`, …) and `--reference`. See the [command line reference](cli.md).
+**Not settings, but command-line options**: the source (`--bq-table`, …), output (`-o`, `--name`, `--static`, `--open`, `--quiet`), BigQuery connection (`--bq-project`, `--bq-location`, `--max-bytes-billed`), sampling (`--sample`, …) and `--reference`. See the [command line reference](cli.md).
 
 ---
 

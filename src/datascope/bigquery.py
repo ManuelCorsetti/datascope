@@ -880,8 +880,9 @@ class BigQueryProfiler:
         }, BIGQUERY, _version())
         return result
 
-    def to_html(self, profile_dict: Dict[str, Any], output_path: str) -> str:
-        render_html(profile_dict, output_path)
+    def to_html(self, profile_dict: Dict[str, Any], output_path: str, static: bool = False) -> str:
+        """Write the report; static=True for one with no JavaScript (HTML and CSS only)."""
+        render_html(profile_dict, output_path, static=static)
         return output_path
 
     def _sample_projection(self, table: str, percent: float, max_rows: int, sample_rows: int,
@@ -1107,6 +1108,7 @@ def profile_bigquery(
     references: Optional[Dict[str, str]] = None,
     sample_percent: Optional[float] = None,
     sample_max_rows: int = DEFAULT_SAMPLE_MAX_ROWS,
+    static: bool = False,
     **kwargs,
 ) -> Dict[str, Any]:
     """One-liner: profile a BigQuery `table` ("project.dataset.table") or
@@ -1116,7 +1118,8 @@ def profile_bigquery(
     `references` declares referential-integrity checks, e.g.
     {"customer_id": "my-project.sales.customers.id"} or, within the same
     table, {"manager_id": "employee_id"}.
-    Writes the HTML report to `output_html` (pass None to skip it) and
+    Writes the HTML report to `output_html` (pass None to skip it;
+    `static=True` writes it with no JavaScript, as HTML and CSS only) and
     returns the profile dict — same shape as `datascope.profile()`. The
     SQL that ran is in `result["meta"]["sql"]`.
 
@@ -1128,7 +1131,7 @@ def profile_bigquery(
                               references=references, sample_percent=sample_percent,
                               sample_max_rows=sample_max_rows)
     if output_html:
-        profiler.to_html(result, output_html)
+        profiler.to_html(result, output_html, static=static)
         if open_browser:
             import webbrowser
             webbrowser.open(f"file://{os.path.abspath(output_html)}")

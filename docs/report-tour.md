@@ -20,7 +20,7 @@ datascope customers.parquet --reference country_code=countries.csv:code
 | [🟧 The run strip](#-the-run-strip) | [📭 Missing-value correlation](#-missing-value-correlation) | [🔬 Column detail](#-column-detail) |
 | [🩺 Data quality](#-data-quality) | [🔑 Primary-key candidates](#-primary-key-candidates) | [🧮 Run summary](#-run-summary) |
 | [🔐 Personal & sensitive data](#-personal--sensitive-data) | [🧩 Column relationship dependencies](#-column-relationship-dependencies) | [💡 Tips](#-tips) |
-| | [🔗 Referential integrity](#-referential-integrity) | |
+| [📄 The static report](#-the-static-report-no-javascript) | [🔗 Referential integrity](#-referential-integrity) | |
 
 ---
 
@@ -237,4 +237,23 @@ Then two **copyable commands**: one that **extends** the run with every suggeste
 - 🔎 **Hover** over heatmap cells, chart bars and dependency rows for exact numbers.
 - 📤 **Sharing?** The report is one file. Check the [personal data panel](#-personal--sensitive-data) first.
 - 🌐 **Offline?** Works the same: fonts and icons are built into the file, and it makes no network requests.
-- 🧩 **Blank page?** The report is drawn by JavaScript built into the file. Email, SharePoint and Teams previews don't run it and show a note saying so: save the file and open it in a browser. There's nothing to install or allow.
+- 🧩 **Blank page?** The report is drawn by JavaScript built into the file. Email, SharePoint and Teams previews don't run it and show a note saying so: save the file and open it in a browser. There's nothing to install or allow. Or write a [static report](#-the-static-report-no-javascript), which needs no JavaScript.
+
+---
+
+## 📄 The static report (no JavaScript)
+
+`datascope data.csv --static` (or `static=True` in Python) writes the same report as **HTML and CSS only**: no `<script>` at all, and a Content-Security-Policy that forbids any. Use it where scripts don't run or aren't allowed: email and SharePoint / Teams previews, wikis and intranets with a strict security policy, archives that strip scripts, or readers who'd rather not open a file that runs code.
+
+It has every section, number and masked value of the interactive report. What JavaScript did is done differently:
+
+| Interactive report | Static report |
+|---|---|
+| Clicking a column opens its details | The same, as a link: the details replace the dashboard, and **Dashboard** or the browser's Back button returns |
+| Filter chips and the sort menu | Filter and sort chips, done in CSS. One filter at a time; a line under the grid counts the columns shown |
+| Search box | None: use the browser's find (Ctrl+F or ⌘F) |
+| Tiles that sort or filter the columns | Jump to the columns; pick the sort or filter there |
+| Hover tooltips | The browser's own tooltips (hover and wait a moment) |
+| **Copy** buttons | Click a command or dbt snippet to select all of it, then copy |
+
+Printing it prints every column's details too. Hiding the dashboard while a column's details are open needs a browser from 2023 or later (it uses the CSS `:has()` selector); older ones show the details below the dashboard and scroll to them.
