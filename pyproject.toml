@@ -20,7 +20,7 @@ bigquery = ["google-cloud-bigquery>=3.0"]
 # locally (see tests/duckdb_bigquery.py); pytz is needed by duckdb to
 # return TIMESTAMP values.
 # fonttools + brotli build the bundled fonts (scripts/update_fonts.py).
-dev = ["pytest>=7", "pytest-cov>=4", "sqlglot>=25", "duckdb>=1.0", "pytz", "fonttools>=4.40", "brotli"]
+dev = ["pytest>=7", "pytest-cov>=4", "sqlglot>=25", "duckdb>=1.0", "pytz", "fonttools>=4.69.1", "brotli"]
 
 [project.scripts]
 datascope = "datascope.cli:main"
