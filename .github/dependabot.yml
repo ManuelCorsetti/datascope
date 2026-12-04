@@ -1,0 +1,15 @@
+# Weekly pull requests that update the pinned GitHub Actions and flag
+# Python dependencies with newer (including security) releases.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

@@ -252,7 +252,8 @@ def build_reference_sql(child_from: str, child_col: str, parent_from: str, paren
     cv = f"CAST({c} AS STRING)" if as_text else c
     pv = f"CAST({p} AS STRING)" if as_text else p
     return (
-        "SELECT\n"
+        # Both columns quoted by quote_identifier above.
+        "SELECT\n"  # nosec B608
         "  CAST(child.v AS STRING) AS value,\n"
         "  COUNT(*) AS n,\n"
         "  SUM(COUNT(*)) OVER () AS orphans,\n"
@@ -337,7 +338,8 @@ def sample_query(table: str, percent: float = DEFAULT_SAMPLE_PERCENT,
         raise ValueError(f"sample percent must be > 0 and <= 100, got {percent!r}")
     if max_rows < 1:
         raise ValueError(f"sample max rows must be >= 1, got {max_rows!r}")
-    return (f"SELECT * FROM {_table_from_clause(table)} TABLESAMPLE SYSTEM ({percent:g} PERCENT) "
+    # Table quoted by _table_from_clause; percent and rows are numbers.
+    return (f"SELECT * FROM {_table_from_clause(table)} TABLESAMPLE SYSTEM ({percent:g} PERCENT) "  # nosec B608
             f"LIMIT {int(max_rows)}")
 
 
@@ -488,7 +490,8 @@ class BigQueryProfiler:
             return from_clause, list(tbl.schema), getattr(tbl, "num_bytes", None), ref
 
         from_clause = _query_from_clause(query)
-        probe = f"SELECT * FROM {from_clause} AS _datascope_src LIMIT 0"
+        # The user's own query, wrapped as a subquery by _query_from_clause.
+        probe = f"SELECT * FROM {from_clause} AS _datascope_src LIMIT 0"  # nosec B608
         job = self._run(probe, dry_run=True)  # dry run: free, returns the schema
         schema = getattr(job, "schema", None)
         if not schema:

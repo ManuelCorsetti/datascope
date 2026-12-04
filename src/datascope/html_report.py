@@ -472,7 +472,7 @@ _TEMPLATE = r'''<!DOCTYPE html>
 <title>Data Profile</title>
 <style>
 __FONT_FACES__
-''' + _CSS + r'''</style>
+__CSS__</style>
 </head>
 <body>
 <noscript>
@@ -1316,3 +1316,6 @@ renderColumnGrid();
 </body>
 </html>
 '''
+# The CSS goes in here, at import, not when a report is rendered: data values
+# never pass through this replace.
+_TEMPLATE = _TEMPLATE.replace("__CSS__", _CSS, 1)

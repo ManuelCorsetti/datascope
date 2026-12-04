@@ -1,0 +1,75 @@
+name: Security
+
+# On every pull request and push to main, and weekly, so a vulnerability
+# newly published for a dependency is caught even when nothing here changed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "37 5 * * 1"  # Mondays 05:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bandit:
+    name: Code scan (Bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install bandit
+      # Fails on any finding. A reviewed false positive gets a `# nosec <ID>`
+      # with the reason on the line above.
+      - run: bandit -r src scripts
+
+  dependencies:
+    name: Known vulnerabilities in dependencies (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      # Every extra, so the optional BigQuery and Excel dependencies are audited too.
+      - run: pip install -e ".[dev,excel,bigquery]" pip-audit
+      - run: pip-audit --progress-spinner off --skip-editable
+
+  report:
+    name: Hostile data in a real browser
+    runs-on: ubuntu-latest
+    env:
+      DATASCOPE_REQUIRE_BROWSER: "1"  # a missing browser fails the job instead of skipping the test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" playwright
+      - run: python -m playwright install --with-deps chromium
+      # XSS, CSP and offline checks: the HTML-level tests and the browser test.
+      - run: pytest -v tests/test_report_browser.py tests/test_html_report.py tests/test_static_report.py
+
+  workflows:
+    name: Workflow security (zizmor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install zizmor
+      # Template injection, over-broad tokens, unpinned actions and similar.
+      - run: zizmor --offline .github/workflows

@@ -312,7 +312,8 @@ class DataProfiler:
                 try:
                     if df[c1].equals(df[c2]):
                         duplicates.append([str(c1), str(c2)])
-                except Exception:
+                # Columns that cannot be compared are simply not duplicates.
+                except Exception:  # nosec B110
                     pass
         return duplicates
 

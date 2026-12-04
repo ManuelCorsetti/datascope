@@ -275,7 +275,8 @@ src/datascope/
 ├── referential.py    referential-integrity checks (declared and suggested)
 ├── settings.py       every tunable threshold: defaults, validation, CLI flags, help
 ├── run_summary.py    what each run checked or left out, reproduce/extend commands
-├── html_report.py    renders the profile dict into the HTML report
+├── html_report.py    renders the profile dict into the interactive HTML report
+├── static_report.py  the same report with no JavaScript (--static)
 └── cli.py            the `datascope` command (flags generated from settings.py)
 tests/                pytest suite; duckdb_bigquery.py runs the generated BigQuery SQL on DuckDB
 docs/                 the documentation you're reading
@@ -283,6 +284,13 @@ example.py            synthetic messy dataset + runnable demo
 ```
 
 </details>
+
+**Security checks** run in CI on every pull request and weekly ([`security.yml`](.github/workflows/security.yml), [`codeql.yml`](.github/workflows/codeql.yml)): Bandit and CodeQL scan the code, pip-audit checks every dependency for known vulnerabilities, zizmor checks the workflows, and a browser test opens reports built from hostile data in Chromium and fails if any injected script runs, the Content-Security-Policy has to block anything, or the page makes a network request. Dependabot keeps the pinned actions and dependencies current. To run the browser test locally:
+
+```bash
+pip install playwright && python -m playwright install chromium
+pytest tests/test_report_browser.py
+```
 
 The settings table in [docs/settings.md](docs/settings.md#-all-settings) is generated from `settings.py`, and a test fails if it goes stale. Regenerate it with `python -c "from datascope.settings import settings_markdown; print(settings_markdown())"`.
 

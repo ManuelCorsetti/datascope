@@ -90,8 +90,11 @@ def used_icon_names(template: str) -> Set[str]:
 
 
 def _get(url: str) -> bytes:
+    if not url.startswith("https://"):  # URLs also come from Google's CSS: never file:// or http://
+        raise ValueError(f"refusing to fetch a non-https URL: {url!r}")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    # HTTPS only, checked above.
+    with urllib.request.urlopen(req, timeout=60) as resp:  # nosec B310
         return resp.read()
 
 
