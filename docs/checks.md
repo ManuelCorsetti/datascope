@@ -2,7 +2,7 @@
 
 > What each check does, the exact rules behind it, and which engine supports what.
 
-[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [☁️ BigQuery](bigquery.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
+[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [☁️ BigQuery](bigquery.md) • [🟧 Athena (AWS)](athena.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
 
 ---
 
@@ -26,27 +26,27 @@
 
 ## 🧮 What each engine supports
 
-The **pandas** engine has the data in memory, so it can afford everything. The **BigQuery** engine runs SQL inside the warehouse, where every extra check is another pass over your data, so it does the essentials in one scan and leaves out what would need more. The [run summary](settings.md#-the-run-summary) of every report says which checks ran.
+The **pandas** engine has the data in memory, so it can afford everything. The **BigQuery** and **Athena** engines run SQL inside the warehouse, where every extra check is another pass over your data, so they do the essentials in one scan and leave out what would need more. Athena supports exactly what BigQuery does. The [run summary](settings.md#-the-run-summary) of every report says which checks ran.
 
-| Check | 🐼 pandas | ☁️ BigQuery | Notes |
+| Check | 🐼 pandas | ☁️ BigQuery / 🟧 Athena | Notes |
 |---|:---:|:---:|---|
-| Nulls, distinct counts, top values | ✅ | ✅ | BigQuery: approximate distinct counts except for possible keys ([why](bigquery.md#-distinct-counts-and-slot-time)) |
-| Numeric stats: mean, std, min, max, sum, quartiles, zeros, negatives | ✅ | ✅ | BigQuery quartiles are approximate |
+| Nulls, distinct counts, top values | ✅ | ✅ | Warehouse: approximate distinct counts except for possible keys ([why](bigquery.md#-distinct-counts-and-slot-time)) |
+| Numeric stats: mean, std, min, max, sum, quartiles, zeros, negatives | ✅ | ✅ | Warehouse quartiles are approximate |
 | Skewness, kurtosis, outliers (1.5 × IQR) | ✅ | — | |
-| Histograms | ✅ | — | BigQuery cards show top values instead |
+| Histograms | ✅ | — | Warehouse cards show top values instead |
 | Text lengths, blank values | ✅ | ✅ | |
 | Date range, future dates, weekday split | ✅ | ✅ | |
 | True / false split | ✅ | ✅ | |
-| [Semantic types](#-semantic-types) | ✅ | ✅ | BigQuery can't spot dates stored as text |
+| [Semantic types](#-semantic-types) | ✅ | ✅ | The warehouse engines can't spot dates stored as text |
 | [Personal & sensitive data](#-personal--sensitive-data) | names **and** values | names only | Checking values would mean pulling them out of the warehouse |
-| Duplicate rows | ✅ | — | Shown as *Not measured* on BigQuery |
+| Duplicate rows | ✅ | — | Shown as *Not measured* on the warehouse engines |
 | Identical columns | ✅ | — | |
-| [Correlations](#-correlations) | ✅ | ✅ | `CORR()` inside the main query on BigQuery |
+| [Correlations](#-correlations) | ✅ | ✅ | `CORR()` / `corr()` inside the main query |
 | Missing-value correlation | ✅ | — | |
 | [Primary keys](#-primary-keys) | single + composite | single | |
 | [Column relationship dependencies](#-column-relationship-dependencies) | ✅ | — | |
-| [Referential integrity](#-referential-integrity), declared | ✅ | ✅ | One small query per check on BigQuery |
-| [Referential integrity](#-referential-integrity), suggested | checked | listed with cost | Change with `--suggested-references` |
+| [Referential integrity](#-referential-integrity), declared | ✅ | ✅ | One small query per check in the warehouse |
+| [Referential integrity](#-referential-integrity), suggested | checked | listed with cost (Athena: an upper bound) | Change with `--suggested-references` |
 | [Quality rules & dbt tests](#-quality-rules--dbt-tests) | ✅ | ✅ | |
 
 ---

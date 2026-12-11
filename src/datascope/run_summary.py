@@ -19,7 +19,7 @@ from __future__ import annotations
 import shlex
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .settings import BIGQUERY, PANDAS, Settings, setting_tokens
+from .settings import ATHENA, BIGQUERY, ENGINE_LABELS, PANDAS, WAREHOUSE_ENGINES, Settings, setting_tokens
 
 RAN, PARTIAL, SKIPPED, LISTED, NOT_CONFIGURED, NOT_AVAILABLE, NOTHING = (
     "ran", "partial", "skipped", "listed", "not_configured", "not_available", "nothing_to_check")
@@ -55,6 +55,10 @@ def correlation_check(s: Settings, n_numeric: int) -> Dict[str, Any]:
                                             f"({_plural(n_numeric * (n_numeric - 1) // 2, 'pair')}).")
 
 
+# How another table's column is named in --reference, per engine.
+_OTHER_TABLE_COLUMN = {BIGQUERY: "PROJECT.DATASET.TABLE.COLUMN", ATHENA: "DATABASE.TABLE.COLUMN"}
+
+
 def reference_checks(s: Settings, engine: str, declared: int, suggestions: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out = []
     if declared:
@@ -62,7 +66,7 @@ def reference_checks(s: Settings, engine: str, declared: int, suggestions: Seque
     else:
         out.append(check("ri_declared", "Referential integrity (declared)", NOT_CONFIGURED,
                          "None declared.", hint="--reference CHILD=PARENT (repeatable); PARENT is a column of this "
-                         "table or " + ("PROJECT.DATASET.TABLE.COLUMN" if engine == BIGQUERY else "PATH:COLUMN of another file")))
+                         "table or " + _OTHER_TABLE_COLUMN.get(engine, "PATH:COLUMN of another file")))
 
     name = "Referential integrity (suggested)"
     mode = s.suggested_reference_mode(engine)
@@ -184,10 +188,16 @@ def pandas_checks(s: Settings, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def bigquery_checks(s: Settings, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     """ctx: n_cols, n_skipped, n_numeric, n_exact, declared, suggestions."""
+    return warehouse_checks(s, BIGQUERY, ctx)
+
+
+def warehouse_checks(s: Settings, engine: str, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The checks of an in-warehouse engine (BigQuery, Athena).
+    ctx: n_cols, n_skipped, n_numeric, n_exact, declared, suggestions."""
     out = [check("column_stats", "Column statistics", PARTIAL if ctx["n_skipped"] else RAN,
                  f"{_plural(ctx['n_cols'], 'column')}: nulls, distinct counts, top values, numeric/text/date stats"
                  + (f"; {ctx['n_skipped']} skipped (unsupported type)." if ctx["n_skipped"] else "."))]
-    na = "Not available on the BigQuery engine"
+    na = f"Not available on the {ENGINE_LABELS[engine]} engine"
     out += [
         check("pii", "Personal & sensitive data detection", NOT_AVAILABLE,
               "Column names only: checking values would mean pulling them out of the warehouse."),
@@ -210,7 +220,7 @@ def bigquery_checks(s: Settings, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
         out.append(check("pk", "Primary-key search", SKIPPED, "Approximate distinct counts can't prove "
                                                               "uniqueness.", {"distinct_counts": "keys"}))
     out.append(check("dependencies", "Column relationship dependencies", NOT_AVAILABLE, na + "."))
-    return out + reference_checks(s, BIGQUERY, ctx["declared"], ctx["suggestions"])
+    return out + reference_checks(s, engine, ctx["declared"], ctx["suggestions"])
 
 
 # ------------------------------------------------------------ command
@@ -223,8 +233,9 @@ def build_command(engine: str, s: Settings, *, source: Optional[str] = None, que
     (None entries mark a reference the CLI can't express)."""
     argv = ["datascope"]
     placeholders = []
-    if engine == BIGQUERY:
-        argv += ["--bq-table", table] if table else ["--bq-query", query or ""]
+    if engine in WAREHOUSE_ENGINES:
+        prefix = "--bq" if engine == BIGQUERY else "--athena"
+        argv += [f"{prefix}-table", table] if table else [f"{prefix}-query", query or ""]
         if sample:
             argv += ["--sample"]
             if sample[0] != 1:
@@ -234,6 +245,9 @@ def build_command(engine: str, s: Settings, *, source: Optional[str] = None, que
         if columns:
             argv += ["--columns", ",".join(columns)]
         for key, flag in (("project", "--bq-project"), ("location", "--bq-location"),
+                          ("database", "--athena-database"), ("catalog", "--athena-catalog"),
+                          ("workgroup", "--athena-workgroup"), ("output_location", "--athena-output-location"),
+                          ("region", "--aws-region"), ("profile", "--aws-profile"),
                           ("maximum_bytes_billed", "--max-bytes-billed")):
             if (connection or {}).get(key) is not None:
                 argv += [flag, str(connection[key])]

@@ -2,7 +2,7 @@
 
 > Profile a table or a query **inside BigQuery**: datascope writes the SQL, BigQuery runs it, and only aggregates come back. No rows are downloaded.
 
-[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [🔎 Checks](checks.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
+[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [🔎 Checks](checks.md) • [🟧 Athena (AWS)](athena.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
 
 ---
 

@@ -16,9 +16,10 @@ dependencies = [
 [project.optional-dependencies]
 excel = ["openpyxl>=3.0"]
 bigquery = ["google-cloud-bigquery>=3.0"]
-# sqlglot + duckdb let the test suite execute the generated BigQuery SQL
-# locally (see tests/duckdb_bigquery.py); pytz is needed by duckdb to
-# return TIMESTAMP values.
+athena = ["boto3>=1.26"]
+# sqlglot + duckdb let the test suite execute the generated BigQuery and
+# Athena SQL locally (see tests/duckdb_bigquery.py, tests/duckdb_athena.py);
+# pytz is needed by duckdb to return TIMESTAMP values.
 # fonttools + brotli build the bundled fonts (scripts/update_fonts.py).
 dev = ["pytest>=7", "pytest-cov>=4", "sqlglot>=25", "duckdb>=1.0", "pytz", "fonttools>=4.40", "brotli"]
 

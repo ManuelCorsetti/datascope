@@ -2,22 +2,23 @@
 
 > Call datascope from Python, and use the profile dict it returns.
 
-[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [🔎 Checks](checks.md) • [☁️ BigQuery](bigquery.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md)
+[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [🔎 Checks](checks.md) • [☁️ BigQuery](bigquery.md) • [🟧 Athena (AWS)](athena.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md)
 
 ```python
 from datascope import profile, DataProfiler, Settings                     # 🐼 pandas
 from datascope import profile_bigquery, BigQueryProfiler, estimate_bigquery_cost  # ☁️ BigQuery
+from datascope import profile_athena, AthenaProfiler, estimate_athena_cost        # 🟧 Athena (AWS)
 ```
 
 ---
 
 **On this page**
 
-| 🐼 pandas | ☁️ BigQuery | 🧾 Results |
-|---|---|---|
-| [`profile()`](#-profile) | [`profile_bigquery()`](#-profile_bigquery) | [The profile dict](#-the-profile-dict) |
-| [`DataProfiler`](#-dataprofiler) | [`BigQueryProfiler`](#-bigqueryprofiler) | [Recipes](#-recipes) |
-| [`Settings`](#-settings) | [`estimate_bigquery_cost()`](#-estimate_bigquery_cost) | |
+| 🐼 pandas | ☁️ BigQuery | 🟧 Athena (AWS) | 🧾 Results |
+|---|---|---|---|
+| [`profile()`](#-profile) | [`profile_bigquery()`](#-profile_bigquery) | [`profile_athena()`](#-profile_athena) | [The profile dict](#-the-profile-dict) |
+| [`DataProfiler`](#-dataprofiler) | [`BigQueryProfiler`](#-bigqueryprofiler) | [`AthenaProfiler`](#-athenaprofiler) | [Recipes](#-recipes) |
+| [`Settings`](#-settings) | [`estimate_bigquery_cost()`](#-estimate_bigquery_cost) | [`estimate_athena_cost()`](#-estimate_athena_cost) | |
 
 ---
 
@@ -184,6 +185,73 @@ for s in est["sections"]:        # profiling, correlations, each reference check
 
 ---
 
+## 🟧 `profile_athena()`
+
+The Amazon Athena one-liner: the same as [`profile_bigquery()`](#-profile_bigquery), for a table in the Glue Data Catalog or an Athena query. [Setup and costs →](athena.md)
+
+```python
+profile_athena(
+    table=None,                     # "database.table" (or "catalog.database.table", or "table" with database=)
+    *,
+    query=None,                     # or a SQL query (Athena engine v3 / Trino SQL)
+    columns=None,
+    output_html="data_profile_report.html",
+    source_name=None,
+    open_browser=False,
+    references=None,                # {"customer_id": "sales.customers.id", "manager_id": "employee_id"}
+    sample_percent=None,            # e.g. 1: profile a TABLESAMPLE SYSTEM of the table instead
+    sample_max_rows=1_000_000,
+    static=False,
+    **kwargs,                       # AthenaProfiler arguments and any Settings field
+) -> dict
+```
+
+```python
+from datascope import profile_athena
+
+result = profile_athena("sales.orders", output_html="orders.html",
+                        workgroup="analytics", output_location="s3://my-athena-results/datascope/",
+                        region="eu-west-1", max_bytes_scanned=10 * 1024**3)
+result["meta"]["usage_by_section"]    # bytes scanned and engine time per section
+```
+
+---
+
+## 🏗️ `AthenaProfiler`
+
+```python
+AthenaProfiler(
+    client=None,                 # a boto3 Athena client; created from your AWS credentials if omitted
+    database=None,               # default database for bare table names and queries
+    catalog=None,                # default "AwsDataCatalog"
+    workgroup=None,              # default "primary"
+    output_location=None,        # S3 URI for query results (unless the workgroup sets one)
+    region=None, profile=None,   # AWS region and named profile, if not your defaults
+    max_bytes_scanned=None,      # stop a query once it has scanned more (checked while it runs)
+    s3_client=None,              # a boto3 S3 client, used by estimate() to size the table
+    settings=None, progress=None,
+    **settings_keywords,
+)
+```
+
+The methods are the same as `BigQueryProfiler`'s, except that `.estimate(..., price_per_tb_usd=5.0)` lists the table's files in S3 instead of dry-running (Athena has none), so it is an upper bound, and `.build_sql()` on a query source runs one `LIMIT 0` query to read its columns. A failed, cancelled or capped query raises `datascope.athena.AthenaQueryError`.
+
+---
+
+## 💵 `estimate_athena_cost()`
+
+```python
+from datascope import estimate_athena_cost
+
+est = estimate_athena_cost("sales.orders")   # same arguments as profile_athena
+est["bytes_processed_human"]     # '1.21 GB': at most this much would be scanned
+est["estimated_cost_usd"]        # at $5/TB, each query billed for at least 10 MB (price_per_tb_usd=...)
+```
+
+The keys are those of `estimate_bigquery_cost()`, with `price_per_tb_usd` in place of `price_per_tib_usd`. For a query source, or a table whose S3 location can't be listed, `bytes_processed` and `estimated_cost_usd` are `None`.
+
+---
+
 ## 🧾 The profile dict
 
 Every run returns the same structure, whichever engine produced it. The report is drawn entirely from it.
@@ -209,18 +277,18 @@ result
 | Key | Meaning |
 |---|---|
 | `source_name`, `generated_at` | What was profiled, and when (UTC, ISO 8601) |
-| `n_rows`, `n_cols`, `memory_mb` | Size (`memory_mb` is the stored table size on BigQuery) |
-| `duplicate_rows`, `duplicate_rows_pct` | Exact duplicate rows (`None` on BigQuery) |
-| `engine` | `"pandas"` or `"bigquery"` |
+| `n_rows`, `n_cols`, `memory_mb` | Size (`memory_mb` is the stored table size on BigQuery, and on Athena when the catalog records it) |
+| `duplicate_rows`, `duplicate_rows_pct` | Exact duplicate rows (`None` on BigQuery and Athena) |
+| `engine` | `"pandas"`, `"bigquery"` or `"athena"` |
 | `datascope_version` | The version that produced the profile |
 | `settings` | Every setting used |
 | `checks` | The [run summary](settings.md#-the-run-summary): a list of `{id, name, status, detail, changes, flags, hint}` |
 | `command`, `extend_command` | `{argv, text, complete}` to reproduce or extend the run (`extend_command` is `None` if nothing to extend) |
-| *BigQuery only*: `sql` | Every query that ran |
-| *BigQuery only*: `bytes_processed`, `bytes_processed_by_section`, `usage_by_section` | What the run used: per section `{queries, bytes_processed, slot_ms, shuffle_bytes}` (`None` where BigQuery didn't report it) |
-| *BigQuery only*: `distinct_counts`, `exact_distinct_columns` | The [distinct-count mode](bigquery.md#-distinct-counts-and-slot-time), and which columns were counted exactly |
-| *BigQuery only*: `skipped_columns` | Columns left out because of their type |
-| *BigQuery only*: `sample` | With sampling: `table`, `percent`, `max_rows`, `sample_rows`, `table_rows`, `scale`, `full_bytes_processed`, `full_slot_ms`, and a `warning` if the sample came back whole or empty |
+| *BigQuery, Athena*: `sql` | Every query that ran |
+| *BigQuery, Athena*: `bytes_processed`, `bytes_processed_by_section`, `usage_by_section` | What the run used: per section `{queries, bytes_processed, slot_ms, shuffle_bytes}` on BigQuery, `{queries, bytes_processed, engine_ms}` on Athena, where `bytes_processed` is the bytes scanned (`None` where the warehouse didn't report it) |
+| *BigQuery, Athena*: `distinct_counts`, `exact_distinct_columns` | The [distinct-count mode](bigquery.md#-distinct-counts-and-slot-time), and which columns were counted exactly |
+| *BigQuery, Athena*: `skipped_columns` | Columns left out because of their type |
+| *BigQuery, Athena*: `sample` | With sampling: `table`, `percent`, `max_rows`, `sample_rows`, `table_rows`, `scale`, `full_bytes_processed`, `full_slot_ms` (BigQuery) or `full_engine_ms` (Athena), and a `warning` if the sample came back whole or empty |
 
 </details>
 

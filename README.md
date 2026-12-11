@@ -4,18 +4,20 @@
 
 ### Profile any dataset into one beautiful, self-contained HTML report
 
-**A pandas DataFrame, a file, or a BigQuery table in → an interactive data-quality dashboard out.**
+**A pandas DataFrame, a file, or a BigQuery or Amazon Athena table in → an interactive data-quality dashboard out.**
 <br>No server, no JavaScript framework, no build step: just one `.html` file you can open, email or host (add `--static` for one with no JavaScript at all).
 
 [![CI](https://github.com/ManuelCorsetti/datascope/actions/workflows/ci.yml/badge.svg)](https://github.com/ManuelCorsetti/datascope/actions/workflows/ci.yml)
 ![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
 ![Output: one HTML file](https://img.shields.io/badge/output-one%20HTML%20file-1a73e8)
 ![BigQuery: runs in the warehouse](https://img.shields.io/badge/BigQuery-runs%20in%20the%20warehouse-669DF6?logo=googlecloud&logoColor=white)
+![Athena: runs in the warehouse](https://img.shields.io/badge/Athena-runs%20in%20the%20warehouse-FF9900?logo=amazonwebservices&logoColor=white)
 
 [🚀 Quick start](#-quick-start) •
 [🖼️ The report](docs/report-tour.md) •
 [🔎 Checks](docs/checks.md) •
 [☁️ BigQuery](docs/bigquery.md) •
+[🟧 Athena](docs/athena.md) •
 [⚙️ Settings](docs/settings.md) •
 [📚 All docs](docs/README.md)
 
@@ -59,8 +61,8 @@ Finds columns that hold **PII**, health or payment data from names *and* values,
 </td>
 <td valign="top">
 
-### ☁️ BigQuery, in the warehouse
-Profile a table or query **inside BigQuery**: only aggregates come back. Estimate the cost first, or profile a 1% sample and project the full run.
+### ☁️ BigQuery and Athena, in the warehouse
+Profile a table or query **inside BigQuery** (Google Cloud) or **Amazon Athena** (AWS): only aggregates come back. Estimate the cost first, or profile a 1% sample and project the full run.
 
 </td>
 <td valign="top">
@@ -81,6 +83,7 @@ Every threshold is a documented setting. Every run tells you what it checked, wh
 ```bash
 pip install -e .                 # core: pandas + numpy
 pip install -e ".[bigquery]"     # + profile BigQuery tables
+pip install -e ".[athena]"       # + profile Amazon Athena tables (AWS)
 ```
 
 **2. Profile something.** Pick whichever fits:
@@ -101,6 +104,9 @@ profile(df, output_html="sales.html", source_name="sales")
 ```bash
 # ☁️ Inside BigQuery: only aggregates leave the warehouse
 datascope --bq-table my-project.sales.orders -o orders.html
+
+# 🟧 Inside Amazon Athena on AWS: the same, over your data in S3
+datascope --athena-table sales.orders --athena-output-location s3://my-athena-results/ -o orders.html
 ```
 
 **3. Or try it on built-in demo data** (a messy customer table with personal data, duplicates, dangling IDs and a few planted bugs):
@@ -176,13 +182,14 @@ flowchart LR
     A["📄 File<br/>csv · tsv · parquet · xlsx · json"] --> P
     B["🐼 pandas DataFrame"] --> P
     C["☁️ BigQuery table or query"] --> Q
+    E["🟧 Athena table or query"] --> Q
     P["🐼 pandas engine<br/>profiles in memory"] --> D
-    Q["☁️ BigQuery engine<br/>writes SQL, BigQuery runs it"] --> D
+    Q["☁️ Warehouse engines<br/>write SQL, BigQuery / Athena run it"] --> D
     D[("🧾 profile dict<br/>stats · checks · alerts · settings")] --> R["🖼️ HTML report"]
     D --> S["🖥️ Run summary<br/>what ran · what didn't · rerun command"]
 ```
 
-Both engines produce the **same profile dict**, so the report, the alerts and the run summary work identically. The BigQuery engine does less (no histograms or duplicate-row counts, for example) because each extra check would mean another pass over your warehouse. The **[checks guide](docs/checks.md#-what-each-engine-supports)** has the full comparison.
+Every engine produces the **same profile dict**, so the report, the alerts and the run summary work identically. The warehouse engines (BigQuery and Athena) do less (no histograms or duplicate-row counts, for example) because each extra check would mean another pass over your warehouse. The **[checks guide](docs/checks.md#-what-each-engine-supports)** has the full comparison.
 
 ---
 
@@ -194,6 +201,7 @@ Both engines produce the **same profile dict**, so the report, the alerts and th
 | 🖼️ | **[A tour of the report](docs/report-tour.md)** | Every panel, with screenshots, and how to read it |
 | 🔎 | **[The checks](docs/checks.md)** | What each check does, how it decides, which engine supports what |
 | ☁️ | **[BigQuery](docs/bigquery.md)** | Setup, cost estimates, sampling, slot usage, things to know |
+| 🟧 | **[Amazon Athena (AWS)](docs/athena.md)** | Setup, cost estimates from S3, sampling, a byte cap, things to know |
 | ⚙️ | **[Settings & repeatable runs](docs/settings.md)** | Every setting with its default, the run summary, fixed heuristics |
 | 💻 | **[Command line reference](docs/cli.md)** | Every flag, grouped, plus a cookbook of common runs |
 | 🐍 | **[Python API](docs/python-api.md)** | Functions, classes, and the structure of the profile dict |
@@ -206,7 +214,7 @@ Both engines produce the **same profile dict**, so the report, the alerts and th
 <summary><b>Does my data leave my machine?</b></summary>
 <br>
 
-No. The pandas engine works entirely in memory on your machine. The BigQuery engine runs SQL **inside BigQuery** and only brings back aggregates, never rows. The report file contains statistics plus a handful of example values (top values, examples of broken references). Values from columns flagged as personal data are masked wherever the report lists them. The report makes no network requests at all: its fonts and icons are built into the file, and a Content-Security-Policy in it blocks any connection.
+No. The pandas engine works entirely in memory on your machine. The BigQuery and Athena engines run SQL **inside the warehouse** and only bring back aggregates, never rows. The report file contains statistics plus a handful of example values (top values, examples of broken references). Values from columns flagged as personal data are masked wherever the report lists them. The report makes no network requests at all: its fonts and icons are built into the file, and a Content-Security-Policy in it blocks any connection.
 
 </details>
 
@@ -235,6 +243,14 @@ Run `--estimate` first: it dry-runs every query (free) and prints the bytes and 
 </details>
 
 <details>
+<summary><b>How much will profiling an Athena table cost?</b></summary>
+<br>
+
+Athena bills per byte scanned ($5/TB, at least 10 MB a query) and has no dry run, so `--estimate` adds up the size of the table's files in S3: close for CSV/JSON, an upper bound for Parquet/ORC (which read only the profiled columns). `--max-bytes-billed` stops a query that scans more. See [Athena costs](docs/athena.md#-what-it-costs).
+
+</details>
+
+<details>
 <summary><b>Some checks say "partial" or "skipped". What do I do?</b></summary>
 <br>
 
@@ -255,8 +271,8 @@ That's the run summary telling you a limit kicked in or a check was turned off. 
 ## 🛠️ Development
 
 ```bash
-pip install -e ".[dev]"     # pytest, plus DuckDB + sqlglot to run the BigQuery SQL locally
-pytest                      # the whole suite, including the BigQuery engine (no GCP needed)
+pip install -e ".[dev]"     # pytest, plus DuckDB + sqlglot to run the BigQuery and Athena SQL locally
+pytest                      # the whole suite, including both warehouse engines (no GCP or AWS needed)
 python example.py           # regenerate the demo report
 ```
 
@@ -266,7 +282,9 @@ python example.py           # regenerate the demo report
 ```
 src/datascope/
 ├── core.py           DataProfiler: orchestration, correlations, keys, alerts
-├── bigquery.py       BigQuery engine: generates the SQL, maps results to the profile dict
+├── warehouse.py      shared in-warehouse engine: plans queries, maps results to the profile dict
+├── bigquery.py       BigQuery engine: BigQuery SQL, client, dry-run cost estimates
+├── athena.py         Amazon Athena engine: Trino SQL, boto3 client, S3-based cost estimates
 ├── stats.py          numeric / text / date / boolean statistics and histograms
 ├── semantic.py       semantic type inference (identifier, categorical, free text, ...)
 ├── pii.py            personal & sensitive data detection, value masking
@@ -278,7 +296,7 @@ src/datascope/
 ├── html_report.py    renders the profile dict into the interactive HTML report
 ├── static_report.py  the same report with no JavaScript (--static)
 └── cli.py            the `datascope` command (flags generated from settings.py)
-tests/                pytest suite; duckdb_bigquery.py runs the generated BigQuery SQL on DuckDB
+tests/                pytest suite; duckdb_bigquery.py / duckdb_athena.py run the generated SQL on DuckDB
 docs/                 the documentation you're reading
 example.py            synthetic messy dataset + runnable demo
 ```

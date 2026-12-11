@@ -326,7 +326,7 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
             {"label": "Personal & sensitive columns", "value": fmt_int(n_sens), "icon": "shield_person",
              "color": "var(--violet)" if n_sens > 0 else "var(--text-faint)",
              "href": "sensitive-panel", "hint": "What was flagged, and why"},
-            {"label": "Storage" if m.get("engine") == "bigquery" else "Memory",
+            {"label": "Storage" if m.get("engine") in ("bigquery", "athena") else "Memory",
              "value": DASH if mem is None else f"{fmt_setting(mem)} MB", "icon": "memory", "color": "var(--text-muted)"},
         ]
         return '<section class="kpi-grid" id="kpi-grid">' + "".join(self.kpi_tile(t, i) for i, t in enumerate(tiles)) + "</section>\n"
@@ -406,7 +406,8 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
     def sensitive(self) -> str:
         cols = sorted((c for c in self.columns if self.is_masked(c)), key=lambda c: -c["sensitive"].get("confidence", 0))
         min_conf = self.setting("sensitive_alert_min_confidence", 0.7)
-        bq = self.meta.get("engine") == "bigquery"
+        bq = self.meta.get("engine") in ("bigquery", "athena")
+        wh_name = "Athena" if self.meta.get("engine") == "athena" else "BigQuery"
         out = ('<p class="sens-intro">datascope checks every column’s <b>name</b>'
                + ("" if bq else " and a <b>sample of its values</b>")
                + " for <b>personal data</b> (PII: names, email addresses, phone numbers, postal addresses, ID numbers, "
@@ -416,8 +417,8 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
                  "date are left out, since each of those is a real value. Averages, counts and the length of the date "
                  "range are still shown. This is pattern matching to point you at columns worth a review, not a "
                  "compliance decision."
-               + (" On BigQuery only column names are checked: checking values would mean pulling them out of the "
-                  "warehouse." if bq else "") + "</p>")
+               + (f" On {wh_name} only column names are checked: checking values would mean pulling them out of "
+                  "the warehouse." if bq else "") + "</p>")
         if not cols:
             out += f'<div class="empty-state">{icon("check_circle", "sm")} No column looks like personal or sensitive data.</div>'
         else:
@@ -645,13 +646,20 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
         sm = meta.get("sample")
         if sm:
             full = []
-            if sm.get("full_bytes_processed") is not None:
+            if sm.get("full_bytes_processed") is not None and meta.get("engine") == "athena":
+                full.append(f"scan at most <b>{fmt_bytes(sm['full_bytes_processed'])}</b> "
+                            "(the size of the table’s files in S3; less for Parquet/ORC)")
+            elif sm.get("full_bytes_processed") is not None:
                 full.append(f"process about <b>{fmt_bytes(sm['full_bytes_processed'])}</b> "
                             "(from a free dry run; what on-demand pricing bills)")
             if sm.get("full_slot_ms") is not None:
                 full.append(f"use roughly <b>{fmt_int(round(sm['full_slot_ms'] / 1000))} slot-seconds</b> (this run’s "
                             f"slot time × {fmt_num(round(sm.get('scale', 0) * 10) / 10)}, the table/sample row ratio; "
                             "a rough guide)")
+            if sm.get("full_engine_ms") is not None:
+                full.append(f"take roughly <b>{fmt_int(round(sm['full_engine_ms'] / 1000))} s of engine time</b> (this "
+                            f"run’s engine time × {fmt_num(round(sm.get('scale', 0) * 10) / 10)}, the table/sample row "
+                            "ratio; a rough guide)")
             if sm.get("warning"):
                 out += f'<p class="sens-intro"><b>{esc(sm["warning"])}</b></p>'
             out += (f'<p class="sens-intro">{self._sample_short()} Every figure in it describes the sample, not the whole '
@@ -676,7 +684,7 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
                 set_rows.append(f'<tr><td colspan="4" class="set-group">{esc(group)}</td></tr>')
             v = used.get(d["name"])
             is_changed = d["name"] in used and v != d["default"]
-            applies = d["engines"] in ("both", engine)
+            applies = d["engines"] == "both" or engine in d.get("applies", ())
             dimmed = "" if applies else ' style="opacity:.55"'  # no backslash in f-strings: Python 3.11
             set_rows.append(
                 f'<tr class="set-row{" set-changed" if is_changed else ""}"{dimmed}>'
@@ -684,7 +692,7 @@ body:has(.col-detail:target) #view-dashboard { display: none; }
                 f'<td class="set-val">{esc(DASH if d["name"] not in used else fmt_setting(v))}'
                 + (f' <span class="set-default panel-sub">(default {esc(fmt_setting(d["default"]))})</span>' if is_changed else "")
                 + f'</td><td class="set-help">{esc(d["help"])}</td>'
-                f'<td class="set-engine">{"" if d["engines"] == "both" else esc(d["engines"]) + " only"}</td></tr>')
+                f'<td class="set-engine">{"" if d["engines"] == "both" else esc(d.get("engines_label") or d["engines"]) + " only"}</td></tr>')
         version = meta.get("datascope_version")
         out += ('<details class="settings"><summary>All settings — '
                 + (f"{changed} changed from default" if changed else "all defaults")

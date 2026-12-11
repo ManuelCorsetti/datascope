@@ -24,7 +24,18 @@ from __future__ import annotations
 from dataclasses import MISSING, asdict, dataclass, field, fields, replace
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-BOTH, PANDAS, BIGQUERY = "both", "pandas", "bigquery"
+BOTH, PANDAS, BIGQUERY, ATHENA = "both", "pandas", "bigquery", "athena"
+# A setting's `engines` for the in-warehouse SQL engines (BigQuery, Athena).
+WAREHOUSE = "warehouse"
+WAREHOUSE_ENGINES = (BIGQUERY, ATHENA)
+# How each `engines` value reads in --help, the docs and the report.
+ENGINE_LABELS = {BOTH: "all", PANDAS: "pandas", BIGQUERY: "BigQuery", ATHENA: "Athena",
+                 WAREHOUSE: "BigQuery, Athena"}
+
+
+def applies_to(engines: str, engine: str) -> bool:
+    """Does a setting marked `engines` apply to a run on `engine`?"""
+    return engines in (BOTH, engine) or (engines == WAREHOUSE and engine in WAREHOUSE_ENGINES)
 
 # Display order and titles of the setting groups (CLI --help and README).
 GROUPS: List[Tuple[str, str]] = [
@@ -34,7 +45,7 @@ GROUPS: List[Tuple[str, str]] = [
     ("keys", "Keys and duplicates"),
     ("fd", "Column relationship dependencies (one column's value determines another's)"),
     ("ri", "Referential integrity"),
-    ("bigquery", "BigQuery query shape"),
+    ("bigquery", "BigQuery and Athena query shape"),
 ]
 
 SUGGESTED_REFERENCE_MODES = ("auto", "check", "list", "off")
@@ -87,8 +98,8 @@ class Settings:
 
     # ------------------------------------------------------ correlations
     correlations: bool = _s(True, "Pearson correlation matrix of numeric columns (and, on pandas, the "
-                                  "missing-value correlation matrix). On BigQuery this adds CORR() terms to the "
-                                  "first profiling query: free for tables of up to --max-columns-per-query "
+                                  "missing-value correlation matrix). On BigQuery and Athena this adds CORR() terms to "
+                                  "the first profiling query: free for tables of up to --max-columns-per-query "
                                   "columns, see --estimate for the exact cost.", "correlations")
     max_correlation_cols: int = _s(30, "Correlate at most this many numeric columns (n*(n-1)/2 pairs).",
                                    "correlations", minimum=2)
@@ -119,8 +130,8 @@ class Settings:
     # ---------------------------------------------------------------- ri
     suggested_references: str = _s(
         "auto", "What to do with references datascope suggests itself (same table, from column names): "
-                "'check' runs them; 'list' only lists them, with their cost on BigQuery; 'off' skips them. "
-                "'auto' = check on pandas, list on BigQuery (where each is an extra query).",
+                "'check' runs them; 'list' only lists them, with their cost on BigQuery and Athena; 'off' skips "
+                "them. 'auto' = check on pandas, list on BigQuery and Athena (where each is an extra query).",
         "ri", choices=SUGGESTED_REFERENCE_MODES)
     max_reference_suggestions: int = _s(10, "Check or list at most this many suggested references.", "ri",
                                         minimum=0)
@@ -146,10 +157,11 @@ class Settings:
                 "all values unique), in a second query that reads just those columns. Key and reference "
                 "detection stay exact, without the heavy shuffle (slot time) of an exact COUNT(DISTINCT) on "
                 "every column. 'exact': exact counts for every column, the heaviest on slots. 'approx': "
-                "approximate only, the lightest; primary-key detection is then off.",
-        "bigquery", BIGQUERY, choices=DISTINCT_COUNT_MODES)
+                "approximate only, the lightest; primary-key detection is then off. Athena counts "
+                "approximately with approx_distinct (about 1%% error).",
+        "bigquery", WAREHOUSE, choices=DISTINCT_COUNT_MODES)
     max_columns_per_query: int = _s(100, "Split wide tables into profiling queries of at most this many columns.",
-                                    "bigquery", BIGQUERY, minimum=1)
+                                    "bigquery", WAREHOUSE, minimum=1)
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -187,7 +199,7 @@ class Settings:
         if self.max_reference_suggestions == 0:
             return "off"
         if self.suggested_references == "auto":
-            return "list" if engine == BIGQUERY else "check"
+            return "list" if engine in WAREHOUSE_ENGINES else "check"
         return self.suggested_references
 
     def flags_for(self, names: Optional[List[str]] = None, engine: str = BOTH) -> List[str]:
@@ -199,7 +211,7 @@ class Settings:
                 continue
             if names is None and getattr(self, f.name) == f.default:
                 continue
-            if engine != BOTH and m["engines"] not in (BOTH, engine):
+            if engine != BOTH and not applies_to(m["engines"], engine):
                 continue
             out += setting_tokens(f.name, getattr(self, f.name))
         return out
@@ -249,7 +261,7 @@ def settings_markdown() -> str:
             group = m["group"]
             lines += ["", f"**{titles[group]}**", "", "| Flag / keyword | Default | Engines | What it does |", "|---|---|---|---|"]
         default = ("on" if f.default else "off") if isinstance(f.default, bool) else _fmt(f.default)
-        engines = {BOTH: "both", PANDAS: "pandas", BIGQUERY: "BigQuery"}[m["engines"]]
+        engines = {**ENGINE_LABELS, BOTH: "both"}[m["engines"]]
         help_text = m["help"].replace("%%", "%").replace("|", "\\|")
         lines.append(f"| `{flag_name(f.name)}` / `{f.name}` | `{default}` | {engines} | {help_text} |")
     return "\n".join(lines).strip()

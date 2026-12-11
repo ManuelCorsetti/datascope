@@ -2,7 +2,7 @@
 
 > Every threshold is a setting with a default. Every run tells you what it checked, what it didn't, and how to repeat or extend it.
 
-[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [🔎 Checks](checks.md) • [☁️ BigQuery](bigquery.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
+[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🖼️ Report tour](report-tour.md) • [🔎 Checks](checks.md) • [☁️ BigQuery](bigquery.md) • [🟧 Athena (AWS)](athena.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
 
 ---
 
@@ -53,7 +53,7 @@ DataProfiler(settings=strict).profile(df)
 - 🔤 **Names match**: `--max-correlation-cols` on the command line is `max_correlation_cols` in Python.
 - 🔘 **Switches** have an on and an off form: `--correlations` / `--no-correlations`.
 - 🛑 **Values are validated**: a percentage over 100, an unknown setting or a wrong type fails straight away with a clear message, rather than being silently ignored.
-- 🐼☁️ **Engine-specific** settings are marked *pandas only* or *BigQuery only*, and the other engine ignores them.
+- 🐼☁️ **Engine-specific** settings are marked *pandas only* or *BigQuery, Athena only* (the in-warehouse engines), and the other engines ignore them.
 - 📖 `datascope --help` lists every setting, grouped by check, with its default. It's generated from the same definitions as the table below, so the two always match.
 
 ---
@@ -81,12 +81,12 @@ Checks:
 | ✓ | **ran** | Done in full | Nothing |
 | ◐ | **partial** | A limit kicked in (a sample size, a column cap, …) | Use the `→` flag to lift it |
 | ○ | **skipped** | Turned off for this run | Use the `→` flag to turn it back on |
-| … | **listed** | Found but not run, e.g. suggested references on BigQuery | Use the `→` flag to run them |
+| … | **listed** | Found but not run, e.g. suggested references on BigQuery and Athena | Use the `→` flag to run them |
 | · | **not set up** | Needs input from you | e.g. `--reference CHILD=PARENT` |
 | – | **n/a** | Not available on this engine | See the [engine comparison](checks.md#-what-each-engine-supports) |
 | ✓ | **nothing to do** | Nothing to check, e.g. fewer than two numeric columns | Nothing |
 
-On BigQuery the summary also reports what the run [actually used](bigquery.md#-see-what-a-run-actually-used): bytes, slot time and bytes shuffled.
+On BigQuery the summary also reports what the run [actually used](bigquery.md#-see-what-a-run-actually-used): bytes, slot time and bytes shuffled. On Athena: bytes scanned and engine time ([more](athena.md#-what-it-costs)).
 
 ---
 
@@ -144,7 +144,7 @@ Defaults are in the second column. *Engines* says which engine uses the setting.
 
 | Flag / keyword | Default | Engines | What it does |
 |---|---|---|---|
-| `--correlations` / `correlations` | `on` | both | Pearson correlation matrix of numeric columns (and, on pandas, the missing-value correlation matrix). On BigQuery this adds CORR() terms to the first profiling query: free for tables of up to --max-columns-per-query columns, see --estimate for the exact cost. |
+| `--correlations` / `correlations` | `on` | both | Pearson correlation matrix of numeric columns (and, on pandas, the missing-value correlation matrix). On BigQuery and Athena this adds CORR() terms to the first profiling query: free for tables of up to --max-columns-per-query columns, see --estimate for the exact cost. |
 | `--max-correlation-cols` / `max_correlation_cols` | `30` | both | Correlate at most this many numeric columns (n*(n-1)/2 pairs). |
 | `--high-correlation-threshold` / `high_correlation_threshold` | `0.8` | both | Alert on column pairs with \|r\| at or above this. |
 
@@ -169,7 +169,7 @@ Defaults are in the second column. *Engines* says which engine uses the setting.
 
 | Flag / keyword | Default | Engines | What it does |
 |---|---|---|---|
-| `--suggested-references` / `suggested_references` | `auto` | both | What to do with references datascope suggests itself (same table, from column names): 'check' runs them; 'list' only lists them, with their cost on BigQuery; 'off' skips them. 'auto' = check on pandas, list on BigQuery (where each is an extra query). |
+| `--suggested-references` / `suggested_references` | `auto` | both | What to do with references datascope suggests itself (same table, from column names): 'check' runs them; 'list' only lists them, with their cost on BigQuery and Athena; 'off' skips them. 'auto' = check on pandas, list on BigQuery and Athena (where each is an extra query). |
 | `--max-reference-suggestions` / `max_reference_suggestions` | `10` | both | Check or list at most this many suggested references. |
 | `--ri-parent-min-unique-pct` / `ri_parent_min_unique_pct` | `99` | both | A suggested reference's target must be an identifier column, with no NULLs and at least this % unique. Below 100 so that duplicate rows don't hide a real key; lower it for messier data. |
 | `--ri-suggest-min-match-pct` / `ri_suggest_min_match_pct` | `90` | both | Keep a suggestion only if at least this % of its rows match the target; fewer means it is probably not a reference at all. |
@@ -178,12 +178,13 @@ Defaults are in the second column. *Engines* says which engine uses the setting.
 | `--ri-sample-orphans` / `ri_sample_orphans` | `5` | both | Example orphan values kept per check (the most frequent). |
 | `--ri-high-orphan-pct` / `ri_high_orphan_pct` | `5` | both | A declared check with more than this % orphan rows raises a high-severity alert; otherwise a warning. |
 
-**BigQuery query shape**
+**BigQuery and Athena query shape**
 
 | Flag / keyword | Default | Engines | What it does |
 |---|---|---|---|
-| `--distinct-counts` / `distinct_counts` | `keys` | BigQuery | How distinct values are counted. 'keys': approximate counts (HyperLogLog++, about 1% error) for every column, then exact counts only for columns that could be keys (no NULLs and nearly all values unique), in a second query that reads just those columns. Key and reference detection stay exact, without the heavy shuffle (slot time) of an exact COUNT(DISTINCT) on every column. 'exact': exact counts for every column, the heaviest on slots. 'approx': approximate only, the lightest; primary-key detection is then off. |
-| `--max-columns-per-query` / `max_columns_per_query` | `100` | BigQuery | Split wide tables into profiling queries of at most this many columns. |
+| `--distinct-counts` / `distinct_counts` | `keys` | BigQuery, Athena | How distinct values are counted. 'keys': approximate counts (HyperLogLog++, about 1% error) for every column, then exact counts only for columns that could be keys (no NULLs and nearly all values unique), in a second query that reads just those columns. Key and reference detection stay exact, without the heavy shuffle (slot time) of an exact COUNT(DISTINCT) on every column. 'exact': exact counts for every column, the heaviest on slots. 'approx': approximate only, the lightest; primary-key detection is then off. Athena counts approximately with approx_distinct (about 1% error). |
+| `--max-columns-per-query` / `max_columns_per_query` | `100` | BigQuery, Athena | Split wide tables into profiling queries of at most this many columns. |
+
 <!-- settings-table:end -->
 
 **Not settings, but command-line options**: the source (`--bq-table`, …), output (`-o`, `--name`, `--static`, `--open`, `--quiet`), BigQuery connection (`--bq-project`, `--bq-location`, `--max-bytes-billed`), sampling (`--sample`, …) and `--reference`. See the [command line reference](cli.md).

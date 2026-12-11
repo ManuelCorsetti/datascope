@@ -119,10 +119,12 @@ def render_html(profile: dict, output_path: str, static: bool = False) -> None:
 def _settings_doc() -> list:
     """Every setting's flag, default, help and engines, so the report
     documents the parameters it was run with."""
-    from .settings import GROUPS, flag_name, iter_fields
+    from .settings import ATHENA, BIGQUERY, ENGINE_LABELS, GROUPS, PANDAS, applies_to, flag_name, iter_fields
     titles = dict(GROUPS)
     return [{"name": f.name, "flag": flag_name(f.name), "default": f.default, "help": m["help"].replace("%%", "%"),
-             "group": titles[m["group"]], "engines": m["engines"]} for f, m in iter_fields()]
+             "group": titles[m["group"]], "engines": m["engines"], "engines_label": ENGINE_LABELS[m["engines"]],
+             "applies": [e for e in (PANDAS, BIGQUERY, ATHENA) if applies_to(m["engines"], e)]}
+            for f, m in iter_fields()]
 
 
 # Shared by the interactive template below and the static (no-JavaScript)
@@ -743,7 +745,7 @@ function renderHero() {
     {label: 'Rows', value: fmtInt(m.n_rows), iconName: 'table_rows', color: 'var(--teal)'},
     {label: 'Columns', value: fmtInt(m.n_cols), iconName: 'view_column', color: 'var(--teal)', link: nCols > 0 ? 'columns' : null},
     {label: 'Personal & sensitive columns', value: fmtInt(o.sensitive_columns_count), iconName: 'shield_person', color: o.sensitive_columns_count > 0 ? 'var(--violet)' : 'var(--text-faint)', link: 'sensitive'},
-    {label: m.engine === 'bigquery' ? 'Storage' : 'Memory', value: (m.memory_mb === null || m.memory_mb === undefined) ? '—' : m.memory_mb + ' MB', iconName: 'memory', color: 'var(--text-muted)'},
+    {label: (m.engine === 'bigquery' || m.engine === 'athena') ? 'Storage' : 'Memory', value: (m.memory_mb === null || m.memory_mb === undefined) ? '—' : m.memory_mb + ' MB', iconName: 'memory', color: 'var(--text-muted)'},
   ];
   const grid = document.getElementById('kpi-grid');
   grid.innerHTML = tiles.map(kpiTile).join('');
@@ -996,13 +998,14 @@ function renderSensitive() {
   const cols = (PROFILE.columns || []).filter(c => c.sensitive && c.sensitive.is_sensitive)
     .sort((a,b) => b.sensitive.confidence - a.sensitive.confidence);
   const minConf = setting('sensitive_alert_min_confidence', 0.7);
-  const bq = PROFILE.meta.engine === 'bigquery';
+  const bq = PROFILE.meta.engine === 'bigquery' || PROFILE.meta.engine === 'athena';
+  const whName = PROFILE.meta.engine === 'athena' ? 'Athena' : 'BigQuery';
   let html = '<p class="sens-intro">datascope checks every column\u2019s <b>name</b>' +
     (bq ? '' : ' and a <b>sample of its values</b>') + ' for <b>personal data</b> (PII: names, email addresses, phone numbers, ' +
     'postal addresses, ID numbers, dates of birth), <b>health data</b> (PHI: medical records, diagnoses, medication) and ' +
     '<b>payment data</b> (PCI: card and bank account numbers). Values from flagged columns are <b>masked wherever this report lists them</b> (top values and examples), and their minimum, maximum, quartiles and earliest / latest date are left out, since each of those is a real value. Averages, counts and the length of the date range are still shown. ' +
     'This is pattern matching to point you at columns worth a review, not a compliance decision.' +
-    (bq ? ' On BigQuery only column names are checked: checking values would mean pulling them out of the warehouse.' : '') + '</p>';
+    (bq ? ' On ' + whName + ' only column names are checked: checking values would mean pulling them out of the warehouse.' : '') + '</p>';
   if (!cols.length) {
     html += '<div class="empty-state">' + icon('check_circle', 'sm') + ' No column looks like personal or sensitive data.</div>';
   } else {
@@ -1082,9 +1085,14 @@ function renderRunSummary() {
   if (sm) {
     const full = [];
     if (sm.full_bytes_processed !== null && sm.full_bytes_processed !== undefined)
-      full.push('process about <b>' + fmtBytes(sm.full_bytes_processed) + '</b> (from a free dry run; what on-demand pricing bills)');
+      full.push(meta.engine === 'athena'
+        ? 'scan at most <b>' + fmtBytes(sm.full_bytes_processed) + '</b> (the size of the table\u2019s files in S3; less for Parquet/ORC)'
+        : 'process about <b>' + fmtBytes(sm.full_bytes_processed) + '</b> (from a free dry run; what on-demand pricing bills)');
     if (sm.full_slot_ms !== null && sm.full_slot_ms !== undefined)
       full.push('use roughly <b>' + fmtInt(Math.round(sm.full_slot_ms / 1000)) + ' slot-seconds</b> (this run\u2019s slot time \u00d7 ' +
+        fmtNum(Math.round(sm.scale * 10) / 10) + ', the table/sample row ratio; a rough guide)');
+    if (sm.full_engine_ms !== null && sm.full_engine_ms !== undefined)
+      full.push('take roughly <b>' + fmtInt(Math.round(sm.full_engine_ms / 1000)) + ' s of engine time</b> (this run\u2019s engine time \u00d7 ' +
         fmtNum(Math.round(sm.scale * 10) / 10) + ', the table/sample row ratio; a rough guide)');
     if (sm.warning) html += '<p class="sens-intro"><b>' + esc(sm.warning) + '</b></p>';
     html += '<p class="sens-intro">' + sampleShort + ' Every figure in it describes the sample, not the whole table, and each query ' +
@@ -1104,12 +1112,12 @@ function renderRunSummary() {
     if (d.group !== group) { group = d.group; setRows += '<tr><td colspan="4" class="set-group">' + esc(group) + '</td></tr>'; }
     const v = used[d.name];
     const isChanged = v !== undefined && v !== d.default;
-    const applies = d.engines === 'both' || d.engines === engine;
+    const applies = d.engines === 'both' || (d.applies || []).indexOf(engine) >= 0;
     setRows += '<tr class="set-row' + (isChanged ? ' set-changed' : '') + '"' + (applies ? '' : ' style="opacity:.55"') + '>' +
       '<td><span class="set-flag">' + esc(d.flag) + '</span></td>' +
       '<td class="set-val">' + esc(v === undefined ? '\u2014' : fmtSetting(v)) + (isChanged ? ' <span class="set-default panel-sub">(default ' + esc(fmtSetting(d.default)) + ')</span>' : '') + '</td>' +
       '<td class="set-help">' + esc(d.help) + '</td>' +
-      '<td class="set-engine">' + (d.engines === 'both' ? '' : esc(d.engines) + ' only') + '</td></tr>';
+      '<td class="set-engine">' + (d.engines === 'both' ? '' : esc(d.engines_label || d.engines) + ' only') + '</td></tr>';
   });
   html += '<details class="settings"><summary>All settings \u2014 ' + (changed ? changed + ' changed from default' : 'all defaults') +
     (meta.datascope_version ? ' \u00b7 datascope ' + esc(meta.datascope_version) : '') + '</summary>' +

@@ -2,7 +2,7 @@
 
 > Every panel of a datascope report, what it shows, and how to read it.
 
-[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🔎 Checks](checks.md) • [☁️ BigQuery](bigquery.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
+[📚 Docs home](README.md) • [🚀 Getting started](getting-started.md) • [🔎 Checks](checks.md) • [☁️ BigQuery](bigquery.md) • [🟧 Athena (AWS)](athena.md) • [⚙️ Settings](settings.md) • [💻 CLI](cli.md) • [🐍 Python API](python-api.md)
 
 The screenshots come from the [demo dataset](getting-started.md#-try-the-demo-dataset), run as:
 

@@ -12,14 +12,14 @@ import sys
 import warnings
 from typing import Any, Dict, List, Optional
 
-from .settings import BIGQUERY, BOTH, GROUPS, PANDAS, Settings, flag_name, iter_fields
+from .settings import BOTH, ENGINE_LABELS, GROUPS, Settings, flag_name, iter_fields
 
 DESCRIPTION = """\
 Profile a dataset and write a single, self-contained interactive HTML report.
 
 Profiles a local file (csv, tsv, parquet, xlsx, json) with pandas, or a
-BigQuery table / query inside BigQuery (only aggregates leave the
-warehouse). After each run it prints which checks ran fully, which were
+table / query inside the warehouse: Google BigQuery or Amazon Athena on
+AWS (only aggregates leave the warehouse). After each run it prints which checks ran fully, which were
 capped or skipped and the flags that would extend them, plus a command
 that reproduces the run exactly. The report shows the same summary and
 every setting used."""
@@ -32,16 +32,18 @@ examples:
   datascope --bq-table my-project.sales.orders --estimate        # cost per section, runs nothing
   datascope --bq-table my-project.sales.orders --no-correlations --suggested-references check
   datascope --bq-table my-project.sales.orders --print-sql
+  datascope --athena-table sales.orders --athena-output-location s3://my-athena-results/ -o orders.html
+  datascope --athena-table sales.orders --estimate               # upper bound from the S3 size
 
-Settings marked [pandas only] or [BigQuery only] are ignored by the other
-engine. Thresholds not listed here (semantic-type cut-offs, PII scoring
+Settings marked [pandas only] or [BigQuery, Athena only] are ignored by the
+other engines. Thresholds not listed here (semantic-type cut-offs, PII scoring
 weights, quality-rule suggestions) are fixed heuristics, documented in the
 README under "Fixed heuristics"; the report records the datascope version
 that applied them."""
 
 
 def _setting_help(f: Any, m: Dict[str, Any]) -> str:
-    engine = {PANDAS: " [pandas only]", BIGQUERY: " [BigQuery only]", BOTH: ""}[m["engines"]]
+    engine = "" if m["engines"] == BOTH else f" [{ENGINE_LABELS[m['engines']]} only]"
     default = f.default
     shown = ("on" if default else "off") if isinstance(default, bool) else default
     return f"{m['help']}{engine} (default: {shown})"
@@ -51,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="datascope", description=DESCRIPTION, epilog=EPILOG,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("input", nargs="?", default=None,
-                        help="Path to a csv/tsv/parquet/xlsx/json file (or use --bq-table / --bq-query)")
+                        help="Path to a csv/tsv/parquet/xlsx/json file (or use --bq-table / --athena-table, or a query)")
 
     out = parser.add_argument_group("Output")
     out.add_argument("-o", "--output", default="data_profile_report.html",
@@ -66,28 +68,49 @@ def build_parser() -> argparse.ArgumentParser:
     out.add_argument("--quiet", action="store_true", help="Don't print progress or the run summary")
 
     bq = parser.add_argument_group(
-        "BigQuery source", "Profile inside BigQuery instead of loading a file (needs the 'bigquery' extra).")
+        "BigQuery source (Google Cloud)", "Profile inside BigQuery instead of loading a file (needs the 'bigquery' extra).")
     bq.add_argument("--bq-table", default=None, metavar="PROJECT.DATASET.TABLE", help="Table to profile")
     bq.add_argument("--bq-query", default=None, metavar="SQL", help="SQL query whose result to profile")
     bq.add_argument("--bq-query-file", default=None, metavar="PATH", help="File containing the SQL query to profile")
-    bq.add_argument("--sample", action="store_true",
-                    help="Profile a random sample of --bq-table instead of all of it: SELECT * ... TABLESAMPLE "
-                         "SYSTEM (1 PERCENT) LIMIT 1000000. Cheap, and after the run it projects what profiling the "
-                         "whole table would use: bytes from a free dry run, slot time scaled up from the sample. "
-                         "Each query re-samples, so steps can see slightly different rows.")
-    bq.add_argument("--sample-percent", type=float, default=None, metavar="X",
-                    help="Share of the table's storage blocks to sample, 0-100 (default: 1; implies --sample)")
-    bq.add_argument("--sample-max-rows", type=int, default=None, metavar="N",
-                    help="Cap on sampled rows (default: 1000000; implies --sample)")
-    bq.add_argument("--columns", default=None, help="Comma-separated subset of columns to profile (default: all)")
     bq.add_argument("--bq-project", default=None, help="Project that runs (and is billed for) the queries")
     bq.add_argument("--bq-location", default=None, help="BigQuery location, e.g. EU or US")
-    bq.add_argument("--max-bytes-billed", type=int, default=None,
-                    help="Fail a query rather than bill more than this many bytes")
-    bq.add_argument("--estimate", action="store_true",
-                    help="Dry-run everything and print the bytes and approximate cost per section "
-                         "(profiling, correlations, each reference check). Runs and bills nothing.")
-    bq.add_argument("--print-sql", action="store_true", help="Print the SQL that would run, and exit")
+
+    ath = parser.add_argument_group(
+        "Athena source (AWS)", "Profile inside Amazon Athena instead of loading a file (needs the 'athena' extra). "
+                               "Uses your default AWS credentials.")
+    ath.add_argument("--athena-table", default=None, metavar="DATABASE.TABLE",
+                     help="Table to profile (CATALOG.DATABASE.TABLE also works, or TABLE with --athena-database)")
+    ath.add_argument("--athena-query", default=None, metavar="SQL", help="SQL query whose result to profile")
+    ath.add_argument("--athena-query-file", default=None, metavar="PATH",
+                     help="File containing the SQL query to profile")
+    ath.add_argument("--athena-database", default=None, help="Default database for unqualified table names and queries")
+    ath.add_argument("--athena-catalog", default=None, help="Data catalog (default: AwsDataCatalog)")
+    ath.add_argument("--athena-workgroup", default=None, help="Workgroup the queries run in (default: primary)")
+    ath.add_argument("--athena-output-location", default=None, metavar="S3_URI",
+                     help="Where Athena writes query results, e.g. s3://my-athena-results/datascope/ "
+                          "(needed unless the workgroup sets one)")
+    ath.add_argument("--aws-region", default=None, help="AWS region, e.g. eu-west-1 (default: your AWS config)")
+    ath.add_argument("--aws-profile", default=None, help="Named AWS profile to use (default: your AWS config)")
+
+    wh = parser.add_argument_group("Warehouse options (BigQuery and Athena)")
+    wh.add_argument("--columns", default=None, help="Comma-separated subset of columns to profile (default: all)")
+    wh.add_argument("--sample", action="store_true",
+                    help="Profile a random sample of the table instead of all of it: SELECT * ... TABLESAMPLE "
+                         "SYSTEM (1 percent) LIMIT 1000000. Cheap, and after the run it projects what profiling the "
+                         "whole table would use. Each query re-samples, so steps can see slightly different rows.")
+    wh.add_argument("--sample-percent", type=float, default=None, metavar="X",
+                    help="Share of the table to sample, 0-100 (default: 1; implies --sample)")
+    wh.add_argument("--sample-max-rows", type=int, default=None, metavar="N",
+                    help="Cap on sampled rows (default: 1000000; implies --sample)")
+    wh.add_argument("--max-bytes-billed", type=int, default=None,
+                    help="BigQuery: fail a query rather than bill more than this many bytes. Athena: stop a query "
+                         "once it has scanned more than this (checked while it runs; for a hard limit set the "
+                         "workgroup's per-query data usage control)")
+    wh.add_argument("--estimate", action="store_true",
+                    help="Print the bytes and approximate cost per section (profiling, correlations, each "
+                         "reference check), and exit. BigQuery: free dry runs. Athena: an upper bound from the "
+                         "size of each table's files in S3. Runs no profiling query.")
+    wh.add_argument("--print-sql", action="store_true", help="Print the SQL that would run, and exit")
 
     groups = {}
     for key, title in GROUPS:
@@ -126,18 +149,26 @@ def _settings_from(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         raise  # pragma: no cover
 
 
-def _sample_text(sm: Dict[str, Any]) -> str:
-    from .bigquery import format_bytes
+def _sample_text(sm: Dict[str, Any], engine: str = "bigquery") -> str:
+    from .warehouse import format_bytes
     lines = [f"Sample: {sm['sample_rows']:,} rows ({sm['percent']:g}% of {sm['table']}"
              + (f", which has {sm['table_rows']:,} rows" if sm["table_rows"] is not None else "") + ")."]
     if sm.get("warning"):
         lines.append(sm["warning"])
     full = []
     if sm["full_bytes_processed"] is not None:
-        full.append(f"process about {format_bytes(sm['full_bytes_processed'])} (free dry run; what on-demand pricing bills)")
-    if sm["full_slot_ms"] is not None:
-        full.append(f"use roughly {sm['full_slot_ms'] / 1000:,.0f} slot-seconds (this run's slot time x "
-                    f"{sm['scale']:,.1f}, the table/sample row ratio; a rough guide, large queries don't scale exactly)")
+        if engine == "athena":
+            full.append(f"scan at most {format_bytes(sm['full_bytes_processed'])} (the size of the table's files "
+                        "in S3; less for Parquet/ORC)")
+        else:
+            full.append(f"process about {format_bytes(sm['full_bytes_processed'])} (free dry run; what on-demand "
+                        "pricing bills)")
+    ratio = (f"x {sm['scale']:,.1f}, the table/sample row ratio; a rough guide, large queries don't scale exactly"
+             if sm.get("scale") else "")
+    if sm.get("full_slot_ms") is not None:
+        full.append(f"use roughly {sm['full_slot_ms'] / 1000:,.0f} slot-seconds (this run's slot time {ratio})")
+    if sm.get("full_engine_ms") is not None:
+        full.append(f"take roughly {sm['full_engine_ms'] / 1000:,.0f}s of engine time (this run's {ratio})")
     if full:
         lines.append("Profiling the whole table with the same settings would " + " and ".join(full) + ".")
     return "\n".join(lines)
@@ -145,11 +176,18 @@ def _sample_text(sm: Dict[str, Any]) -> str:
 
 def _print_estimate(est: Dict[str, Any]) -> None:
     width = max(len(s["section"]) for s in est["sections"])
-    print(f"This profile will process {est['bytes_processed_human']} when run "
-          f"(about ${est['estimated_cost_usd']:.4f} at ${est['price_per_tib_usd']}/TiB on-demand). Nothing was run.")
+    money = lambda c: f"${c:.4f}" if c is not None else "unknown"
+    if "price_per_tb_usd" in est:
+        print(f"This profile will scan at most {est['bytes_processed_human']} when run "
+              f"(at most {money(est['estimated_cost_usd'])} at ${est['price_per_tb_usd']:g}/TB scanned). "
+              "Nothing was run.")
+    else:
+        print(f"This profile will process {est['bytes_processed_human']} when run "
+              f"(about {money(est['estimated_cost_usd'])} at ${est['price_per_tib_usd']}/TiB on-demand). "
+              "Nothing was run.")
     print()
     for s in est["sections"]:
-        print(f"  {s['section']:<{width}}  {s['bytes_processed_human']:>10}  ${s['estimated_cost_usd']:.4f}"
+        print(f"  {s['section']:<{width}}  {s['bytes_processed_human']:>10}  {money(s['estimated_cost_usd'])}"
               + (f"  {s['note']}" if s["note"] else ""))
     print()
     print(est["pricing_note"])
@@ -169,8 +207,10 @@ def _main(argv: Optional[List[str]] = None) -> None:
     settings = _settings_from(args, parser)
 
     bq_sources = [s for s in (args.bq_table, args.bq_query, args.bq_query_file) if s]
-    if len(bq_sources) + (1 if args.input else 0) != 1:
-        parser.error("give exactly one source: an input file, --bq-table, --bq-query or --bq-query-file")
+    athena_sources = [s for s in (args.athena_table, args.athena_query, args.athena_query_file) if s]
+    if len(bq_sources) + len(athena_sources) + (1 if args.input else 0) != 1:
+        parser.error("give exactly one source: an input file, --bq-table, --bq-query, --bq-query-file, "
+                     "--athena-table, --athena-query or --athena-query-file")
     references: Dict[str, Any] = {}
     for spec in args.reference:
         child, sep, parent = spec.partition("=")
@@ -178,36 +218,47 @@ def _main(argv: Optional[List[str]] = None) -> None:
             parser.error(f"--reference expects CHILD=PARENT, got {spec!r}")
         references[child.strip()] = parent.strip()
 
+    table = args.bq_table or args.athena_table
     sample = args.sample or args.sample_percent is not None or args.sample_max_rows is not None
-    if sample and not args.bq_table:
-        parser.error("--sample needs --bq-table (it samples a table)")
+    if sample and not table:
+        parser.error("--sample needs --bq-table or --athena-table (it samples a table)")
     sample_percent = args.sample_percent if args.sample_percent is not None else 1.0
     sample_max_rows = args.sample_max_rows if args.sample_max_rows is not None else 1_000_000
 
-    if bq_sources:
-        from .bigquery import BigQueryProfiler, sample_query
+    if bq_sources or athena_sources:
+        if bq_sources:
+            from .bigquery import BigQueryProfiler
 
-        query = args.bq_query
-        if args.bq_query_file:
-            with open(args.bq_query_file, encoding="utf-8") as fh:
+            query, query_file = args.bq_query, args.bq_query_file
+            profiler: Any = BigQueryProfiler(project=args.bq_project, location=args.bq_location,
+                                             maximum_bytes_billed=args.max_bytes_billed, settings=settings,
+                                             progress=None if args.quiet else _progress)
+        else:
+            from .athena import AthenaProfiler
+
+            query, query_file = args.athena_query, args.athena_query_file
+            profiler = AthenaProfiler(database=args.athena_database, catalog=args.athena_catalog,
+                                      workgroup=args.athena_workgroup, output_location=args.athena_output_location,
+                                      region=args.aws_region, profile=args.aws_profile,
+                                      max_bytes_scanned=args.max_bytes_billed, settings=settings,
+                                      progress=None if args.quiet else _progress)
+        if query_file:
+            with open(query_file, encoding="utf-8") as fh:
                 query = fh.read()
         columns = [c.strip() for c in args.columns.split(",") if c.strip()] if args.columns else None
-        profiler = BigQueryProfiler(project=args.bq_project, location=args.bq_location,
-                                    maximum_bytes_billed=args.max_bytes_billed, settings=settings,
-                                    progress=None if args.quiet else _progress)
         # Surface skipped-column warnings as plain lines on stderr.
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             try:
                 # --estimate / --print-sql with --sample describe the sample query.
-                source = ({"query": sample_query(args.bq_table, sample_percent, sample_max_rows)} if sample
-                          else {"table": args.bq_table, "query": query})
+                source = ({"query": profiler._sample_query(table, sample_percent, sample_max_rows)} if sample
+                          else {"table": table, "query": query})
                 if args.estimate:
                     est = profiler.estimate(columns=columns, references=references, **source)
                 elif args.print_sql:
                     sqls = profiler.build_sql(columns=columns, references=references, **source)
                 else:
-                    result = profiler.profile(table=args.bq_table, query=query, columns=columns,
+                    result = profiler.profile(table=table, query=query, columns=columns,
                                               source_name=args.name, references=references,
                                               sample_percent=sample_percent if sample else None,
                                               sample_max_rows=sample_max_rows)
@@ -229,7 +280,7 @@ def _main(argv: Optional[List[str]] = None) -> None:
             webbrowser.open(f"file://{os.path.abspath(args.output)}")
     else:
         if args.estimate or args.print_sql:
-            parser.error("--estimate and --print-sql only apply to BigQuery sources")
+            parser.error("--estimate and --print-sql only apply to BigQuery and Athena sources")
         from .core import DataProfiler, profile
 
         resolved: Dict[str, Any] = {}
@@ -257,14 +308,15 @@ def _main(argv: Optional[List[str]] = None) -> None:
 
         meta = result["meta"]
         if meta.get("usage_by_section"):
-            from .bigquery import _usage_text
-            print("BigQuery usage:")
+            from .settings import ENGINE_LABELS
+            from .warehouse import _usage_text
+            print(f"{ENGINE_LABELS.get(meta['engine'], meta['engine'])} usage:")
             for section, usage in meta["usage_by_section"].items():
                 print(f"  {section:<11} {usage['queries']} quer{'y' if usage['queries'] == 1 else 'ies'}: "
                       + _usage_text(usage))
         if meta.get("sample"):
             print()
-            print(_sample_text(meta["sample"]))
+            print(_sample_text(meta["sample"], meta["engine"]))
         print()
         print(format_text(meta))
 
